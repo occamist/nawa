@@ -7,7 +7,9 @@ import AppLayout from "@layouts/AppLayout.astro";
 <AppLayout title="Images">
     <main class="page">
         <PageHeader title="Images" countId="image-count">
-            <button id="prune-btn" class="btn prune-btn"> Prune All </button>
+            <button id="prune-btn" class="btn prune-btn">
+                Prune All
+            </button>
         </PageHeader>
 
         <div class="pull-form card">
@@ -22,28 +24,74 @@ import AppLayout from "@layouts/AppLayout.astro";
                         <label for="pull-tag">Tag</label>
                         <input type="text" id="pull-tag" placeholder="latest" autocomplete="off" />
                     </div>
-                    <button type="submit" class="btn pull-form__btn" id="pull-btn">Pull</button>
+                    <button type="submit" class="btn pull-form__btn" id="pull-btn">
+                        Pull
+                    </button>
                 </div>
             </form>
         </div>
 
         <div class="table-wrap">
-            <table>
+            <table class="images-table">
                 <thead>
                     <tr>
-                        <th>Repository</th>
-                        <th>Tag</th>
-                        <th>ID</th>
-                        <th>Size</th>
-                        <th>Status</th>
-                        <th>Actions</th>
+                        <th class="col-repo" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="repo">
+                                Repository
+                            </button>
+                        </th>
+                        <th class="col-tag" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="tag">
+                                Tag
+                            </button>
+                        </th>
+                        <th class="col-id" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="id">
+                                ID
+                            </button>
+                        </th>
+                        <th class="col-size" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="size">
+                                Size
+                            </button>
+                        </th>
+                        <th class="col-status" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="status">
+                                Status
+                            </button>
+                        </th>
+                        <th class="col-actions">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="images-tbody">
-                    <tr><td colspan="6" class="loading-cell">Loading…</td></tr>
+                    <tr>
+                        <td colspan="6" class="loading-cell">
+                            Loading…
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
+
+        <nav id="pager" class="pager" aria-label="Pagination" hidden>
+            <span id="pager-range" class="pager__range"></span>
+            <div class="pager__controls">
+                <label for="pager-size" class="pager__label">Rows per page</label>
+                <select id="pager-size" class="pager__size">
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="all">All</option>
+                </select>
+                <button id="pager-prev" class="btn btn--action" type="button">
+                    Previous
+                </button>
+                <span id="pager-page" class="pager__page"></span>
+                <button id="pager-next" class="btn btn--action" type="button">
+                    Next
+                </button>
+            </div>
+        </nav>
     </main>
 
     <ConfirmModal />
@@ -153,47 +201,153 @@ import AppLayout from "@layouts/AppLayout.astro";
     });
 
     // ── Render ─────────────────────────────────────────────────────────────────
-    function renderRows(images: Image[], usedIDs: Set<string>): void {
-        const tbody: HTMLElement = document.getElementById("images-tbody")!;
-        if (images.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="loading-cell">No images found.</td></tr>';
-            return;
-        }
-        tbody.innerHTML = "";
-        for (const img of images) {
+    const PAGE_SIZES = [25, 50, 100];
+    const DEFAULT_PAGE_SIZE = 25;
+    // "all" shows every row on a single page.
+    let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
+
+    // One row per repo:tag, so an image with several tags spans several rows.
+    type Row = { img: Image; repo: string; tag: string; inUse: boolean };
+
+    let rows: Row[] = [];
+    let page = 1;
+
+    // No sort until a header is clicked, so rows keep the order the API returned.
+    type SortKey = "repo" | "tag" | "id" | "size" | "status";
+    let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+
+    function compare(a: Row, b: Row, key: SortKey): number {
+        if (key === "size") return a.img.size - b.img.size;
+        if (key === "tag") return a.tag.localeCompare(b.tag) || a.repo.localeCompare(b.repo);
+        if (key === "id") return shortId(a.img.id).localeCompare(shortId(b.img.id));
+        if (key === "status") return Number(a.inUse) - Number(b.inUse);
+        return a.repo.localeCompare(b.repo) || a.tag.localeCompare(b.tag);
+    }
+
+    function sortedRows(): Row[] {
+        if (!sort) return rows;
+        const { key, dir } = sort;
+        const sign = dir === "asc" ? 1 : -1;
+        // Array.prototype.sort is stable, so equal keys keep API order.
+        return [...rows].sort((a, b) => sign * compare(a, b, key));
+    }
+
+    function renderSortHeaders(): void {
+        document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+            const current = sort;
+            const state =
+                current && current.key === btn.dataset.sort
+                    ? current.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                    : "none";
+            btn.parentElement?.setAttribute("aria-sort", state);
+        });
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const key = btn.dataset.sort as SortKey;
+            sort = { key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" };
+            page = 1;
+            renderSortHeaders();
+            renderPage();
+        });
+    });
+
+    function toRows(images: Image[], usedIDs: Set<string>): Row[] {
+        return images.flatMap((img) => {
             const tags = img.repo_tags?.length ? img.repo_tags : ["<none>:<none>"];
             const inUse = usedIDs.has(stripSha256(img.id));
+            return tags.map((tag) => {
+                const [repo, t] = tag.includes(":") ? tag.split(":") : [tag, "latest"];
+                return { img, repo, tag: t, inUse };
+            });
+        });
+    }
+
+    const tableBody = document.getElementById("images-tbody");
+    const pager = document.getElementById("pager");
+    const pagerRange = document.getElementById("pager-range");
+    const pagerPage = document.getElementById("pager-page");
+    const pagerPrev = document.querySelector<HTMLButtonElement>("#pager-prev");
+    const pagerNext = document.querySelector<HTMLButtonElement>("#pager-next");
+    const pagerSize = document.querySelector<HTMLSelectElement>("#pager-size");
+
+    function setPagerHidden(hidden: boolean): void {
+        if (pager) pager.hidden = hidden;
+    }
+
+    function renderPage(): void {
+        if (!tableBody) return;
+
+        if (rows.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No images found.</td></tr>';
+            setPagerHidden(true);
+            return;
+        }
+
+        const sorted = sortedRows();
+        const size = pageSize === "all" ? rows.length : pageSize;
+        const pageCount = Math.ceil(rows.length / size);
+        page = Math.min(Math.max(page, 1), pageCount);
+        const start = (page - 1) * size;
+        const visible = sorted.slice(start, start + size);
+
+        tableBody.innerHTML = "";
+        for (const { img, repo, tag, inUse } of visible) {
             const statusBadge = inUse
                 ? '<span class="badge badge--in-use">in use</span>'
                 : '<span class="badge badge--unused">unused</span>';
-            for (const tag of tags) {
-                const [repo, t] = tag.includes(":") ? tag.split(":") : [tag, "latest"];
-                const label = `${repo}:${t}`;
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-          <td><span class="mono">${escHtml(repo)}</span></td>
-          <td><span class="tag-pill">${escHtml(t)}</span></td>
+            const label = `${repo}:${tag}`;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+          <td class="repo-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
+          <td><span class="tag-pill">${escHtml(tag)}</span></td>
           <td><span class="mono small">${shortId(img.id)}</span></td>
           <td>${formatBytes(img.size)}</td>
           <td>${statusBadge}</td>
           <td>
-            <button class="btn btn--action btn--action-danger remove-btn" data-id="${img.id}" data-label="${label}">Remove</button>
+            <button class="btn btn--action btn--action-danger remove-btn" data-id="${img.id}" data-label="${escHtml(label)}">Remove</button>
           </td>
         `;
-                tbody.appendChild(tr);
-            }
+            tableBody.appendChild(tr);
         }
+
+        setPagerHidden(false);
+        if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${rows.length}`;
+        if (pagerPage) pagerPage.textContent = `Page ${page} of ${pageCount}`;
+        if (pagerPrev) pagerPrev.disabled = page <= 1;
+        if (pagerNext) pagerNext.disabled = page >= pageCount;
     }
 
-    const tableBody = document.getElementById("images-tbody");
+    pagerSize?.addEventListener("change", () => {
+        const value = pagerSize.value;
+        const parsed = Number(value);
+        pageSize = value === "all" || !PAGE_SIZES.includes(parsed) ? "all" : parsed;
+        page = 1;
+        renderPage();
+    });
+
+    pagerPrev?.addEventListener("click", () => {
+        page--;
+        renderPage();
+    });
+    pagerNext?.addEventListener("click", () => {
+        page++;
+        renderPage();
+    });
+
     tableBody?.addEventListener("click", (e) => {
         const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".remove-btn");
         if (!btn) return;
-        const label = btn.dataset.label ?? btn.dataset.id!;
+        const id = btn.dataset.id;
+        if (!id) return;
+        const label = btn.dataset.label ?? id;
         document.dispatchEvent(
             new CustomEvent("modal:open", {
                 detail: {
-                    id: btn.dataset.id!,
+                    id,
                     title: "Remove image?",
                     confirmLabel: "Remove",
                     message: `"${label}" will be removed. This action cannot be undone.`,
@@ -210,12 +364,14 @@ import AppLayout from "@layouts/AppLayout.astro";
             const el = document.getElementById("image-count");
             el && (el.textContent = `${images.length}`);
 
-            renderRows(images, usedIDs);
+            rows = toRows(images, usedIDs);
+            renderPage();
         } catch (err: any) {
             toast.error(err.message);
 
             if (!tableBody) return;
             tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load images.</td></tr>';
+            setPagerHidden(true);
         }
     }
 
@@ -342,6 +498,112 @@ import AppLayout from "@layouts/AppLayout.astro";
         padding: 2px 7px;
         font-size: 12px;
         font-weight: 500;
+    }
+
+    .images-table {
+        table-layout: fixed;
+        min-width: 760px;
+
+        .col-repo {
+            width: 35%;
+        }
+        .col-tag {
+            width: 150px;
+        }
+        .col-id {
+            width: 140px;
+        }
+        .col-size {
+            width: 120px;
+        }
+        .col-status {
+            width: 110px;
+        }
+        .col-actions {
+            width: 110px;
+        }
+    }
+    // Rows are injected via innerHTML, so they don't carry the scoped attribute.
+    :global(.images-table .repo-cell) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .sort-btn {
+        all: unset;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-transform: inherit;
+        letter-spacing: inherit;
+
+        // Fixed-width indicator so ↕ / ↑ / ↓ never change the header's width.
+        &::after {
+            content: "↕";
+            opacity: 0.35;
+            display: inline-block;
+            width: 1em;
+            text-align: center;
+        }
+        &:hover,
+        &:focus-visible {
+            color: var(--color-text);
+        }
+        &:focus-visible {
+            outline: 2px solid var(--color-action);
+            outline-offset: 2px;
+        }
+    }
+    th[aria-sort="ascending"] .sort-btn::after {
+        content: "↑";
+        opacity: 1;
+    }
+    th[aria-sort="descending"] .sort-btn::after {
+        content: "↓";
+        opacity: 1;
+    }
+
+    .pager {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        margin-top: var(--space-4);
+        font-size: 13px;
+        color: var(--color-text-helper);
+
+        &[hidden] {
+            display: none;
+        }
+
+        &__controls {
+            display: flex;
+            align-items: center;
+            gap: var(--space-3);
+        }
+
+        &__label {
+            font-size: 12px;
+            user-select: none;
+        }
+
+        &__size {
+            background: var(--color-bg-deep);
+            color: var(--color-text-muted);
+            border: 1px solid var(--color-border-input);
+            border-radius: var(--radius-md);
+            padding: 3px 8px;
+            font-size: 13px;
+            font-family: var(--font-system);
+            cursor: pointer;
+            outline: none;
+
+            &:focus {
+                border-color: var(--color-action);
+            }
+        }
     }
 
     .loading-cell {
