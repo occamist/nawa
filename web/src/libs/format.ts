@@ -1,5 +1,9 @@
+// Binary units (1024-based), matching `free -h` and `df -h`.
+// Up to two decimals, with trailing zeros dropped (222.40 -> 222.4).
+const trim = (n: number) => String(Number(n.toFixed(2)));
+
 export function formatBytes(bytes: number) {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
-  return `${(bytes / 1e3).toFixed(0)} KB`;
+  if (bytes >= 1024 ** 3) return `${trim(bytes / 1024 ** 3)} GiB`;
+  if (bytes >= 1024 ** 2) return `${trim(bytes / 1024 ** 2)} MiB`;
+  return `${(bytes / 1024).toFixed(0)} KiB`;
 }
