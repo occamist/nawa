@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 )
@@ -126,27 +125,5 @@ func RemoveImage(dc *client.Client) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-type pruneImagesInfo struct {
-	SpaceReclaimed uint64 `json:"space_reclaimed"`
-}
-
-func PruneImages(dc *client.Client) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// dangling=false prunes all images not used by a container, not just untagged leftovers.
-		report, err := dc.ImagesPrune(r.Context(), filters.NewArgs(filters.Arg("dangling", "false")))
-		if err != nil {
-			http.Error(w, "failed to prune images: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		info := pruneImagesInfo{SpaceReclaimed: report.SpaceReclaimed}
-		if err := json.NewEncoder(w).Encode(info); err != nil {
-			http.Error(w, "failed to encode the prune images response: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
 	}
 }

@@ -122,7 +122,7 @@ func run() error {
 			protected.HandleFunc("GET /images", handlers.ListImages(dc))
 			protected.HandleFunc("POST /images/pull", handlers.PullImage(dc))
 			protected.HandleFunc("DELETE /images/{id}", handlers.RemoveImage(dc))
-			protected.HandleFunc("POST /images/prune", handlers.PruneImages(dc))
+			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
 		})
 
 		api.Route("", func(streaming *router.Group) {

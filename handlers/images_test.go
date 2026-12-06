@@ -180,31 +180,3 @@ func TestRemoveImage_NotFound(t *testing.T) {
 		t.Errorf("want body = %s, got body = %s", want, w.Body.String())
 	}
 }
-
-func TestPruneImages(t *testing.T) {
-	dc := dockertest.NewClient(t)
-	defer func() { _ = dc.Close() }()
-
-	dockertest.PullImage(t, dc, testImage)
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/images/prune", nil)
-	w := httptest.NewRecorder()
-
-	PruneImages(dc)(w, req)
-	if !cmp.Equal(http.StatusOK, w.Code) {
-		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
-	}
-
-	var got pruneImagesInfo
-	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if got.SpaceReclaimed == 0 {
-		t.Errorf("want space_reclaimed > 0, got 0")
-	}
-
-	if _, found := dockertest.LookupImage(t, dc, testImage); found {
-		t.Cleanup(dockertest.RemoveImageFunc(t, dc, testImage))
-		t.Errorf("image %q still present after prune", testImage)
-	}
-}

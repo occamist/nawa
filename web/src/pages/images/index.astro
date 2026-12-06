@@ -6,11 +6,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
 <AppLayout title="Images">
     <main class="page">
-        <PageHeader title="Images" countId="image-count">
-            <button id="prune-btn" class="btn prune-btn">
-                Prune All
-            </button>
-        </PageHeader>
+        <PageHeader title="Images" countId="image-count" />
 
         <div class="pull-form card">
             <h2 class="pull-form__title">Pull image</h2>
@@ -147,53 +143,14 @@ import AppLayout from "@layouts/AppLayout.astro";
         return true;
     }
 
-    type PruneResult = { space_reclaimed: number };
-
-    async function pruneImages(): Promise<PruneResult | undefined> {
-        const res = await sessionFetch(`${RouteV1.Images}/prune`, { method: "POST" });
-        if (!res) return;
-        if (!res.ok) throw new Error(await res.text());
-        return res.json();
-    }
-
-    // Sentinel id used so the shared confirm modal can tell prune from a single remove.
-    const PRUNE_ID = "__prune__";
-    const pruneBtn = document.querySelector<HTMLButtonElement>("#prune-btn");
-    pruneBtn?.addEventListener("click", () => {
-        document.dispatchEvent(
-            new CustomEvent("modal:open", {
-                detail: {
-                    id: PRUNE_ID,
-                    title: "Prune all images?",
-                    confirmLabel: "Prune",
-                    message: "All images not used by a container will be removed. This action cannot be undone.",
-                },
-            }),
-        );
-    });
-
     document.addEventListener("modal:confirm", async (e: Event) => {
         const { id } = (e as CustomEvent<{ id: string }>).detail;
         try {
-            if (id === PRUNE_ID) {
-                pruneBtn && (pruneBtn.disabled = true);
-                pruneBtn && (pruneBtn.textContent = "Pruning…");
-
-                try {
-                    const result = await pruneImages();
-                    if (!result) return;
-                    toast.success(`Pruned unused images, reclaimed ${formatBytes(result.space_reclaimed)}`);
-                } finally {
-                    pruneBtn && (pruneBtn.disabled = false);
-                    pruneBtn && (pruneBtn.textContent = "Prune All");
-                }
-            } else {
-                const btnEl = document.querySelector<HTMLButtonElement>(`.remove-btn[data-id="${id}"]`);
-                const label = btnEl?.dataset.label ?? shortId(id);
-                const removed = await removeImage(id);
-                if (!removed) return;
-                toast.success(`${label} removed successfully`);
-            }
+            const btnEl = document.querySelector<HTMLButtonElement>(`.remove-btn[data-id="${id}"]`);
+            const label = btnEl?.dataset.label ?? shortId(id);
+            const removed = await removeImage(id);
+            if (!removed) return;
+            toast.success(`${label} removed successfully`);
             await load();
         } catch (err: any) {
             toast.error(err.message);
@@ -418,24 +375,6 @@ import AppLayout from "@layouts/AppLayout.astro";
 </script>
 
 <style lang="scss">
-    .prune-btn {
-        margin-left: auto;
-        align-self: center;
-        min-width: 110px;
-        justify-content: center;
-        padding: 7px 16px;
-        background: rgba(115, 30, 37, 0.15);
-        color: #e57373;
-        border-color: rgba(229, 115, 115, 0.35);
-        font-size: 13px;
-        white-space: nowrap;
-        &:hover {
-            background: rgba(115, 30, 37, 0.28);
-            border-color: rgba(229, 115, 115, 0.6);
-            color: #ef9a9a;
-        }
-    }
-
     .pull-form {
         margin-bottom: var(--space-5);
         padding: var(--space-5);
