@@ -10,7 +10,9 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         <div class="section-heading">
             Host
-            <span id="host-status-badge" class="stream-status stream-status--connecting">Connecting…</span>
+            <span id="host-status-badge" class="stream-status stream-status--connecting">
+                Connecting…
+            </span>
         </div>
 
         <div class="stats-grid">
@@ -23,10 +25,14 @@ import AppLayout from "@layouts/AppLayout.astro";
         <div class="stats-grid">
             <StatCard label="Containers" id="stat-containers-total" variant="teal">
                 <span class="stat-breakdown">
-                    <span class="stat-breakdown__item stat-breakdown__item--running" id="stat-containers-running"
+                    <span
+                        class="stat-breakdown__item stat-breakdown__item--running"
+                        id="stat-containers-running"
                     ></span>
                     <span class="stat-breakdown__sep">·</span>
-                    <span class="stat-breakdown__item stat-breakdown__item--stopped" id="stat-containers-stopped"
+                    <span
+                        class="stat-breakdown__item stat-breakdown__item--stopped"
+                        id="stat-containers-stopped"
                     ></span>
                 </span>
             </StatCard>
@@ -56,20 +62,56 @@ import AppLayout from "@layouts/AppLayout.astro";
         <div class="section-heading">Running containers</div>
 
         <div class="table-wrap">
-            <table>
+            <table class="running-table">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th>Image</th>
-                        <th>Status</th>
-                        <th>Ports</th>
+                        <th class="col-name" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="name">
+                                Name
+                            </button>
+                        </th>
+                        <th class="col-image" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="image">
+                                Image
+                            </button>
+                        </th>
+                        <th class="col-status">Status</th>
+                        <th class="col-ports">Ports</th>
                     </tr>
                 </thead>
                 <tbody id="running-tbody">
-                    <tr><td colspan="4" class="loading-cell">Loading…</td></tr>
+                    <tr>
+                        <td colspan="4" class="loading-cell">
+                            Loading…
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
+
+        <nav id="pager" class="pager" aria-label="Pagination" hidden>
+            <span id="pager-range" class="pager__range"></span>
+            <div class="pager__controls">
+                <label for="pager-size" class="pager__label">
+                    Rows per page
+                </label>
+                <select id="pager-size" class="pager__size">
+                    <option value="25" selected>
+                        25
+                    </option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="all">All</option>
+                </select>
+                <button id="pager-prev" class="btn btn--action" type="button">
+                    Previous
+                </button>
+                <span id="pager-page" class="pager__page"></span>
+                <button id="pager-next" class="btn btn--action" type="button">
+                    Next
+                </button>
+            </div>
+        </nav>
     </main>
 </AppLayout>
 
@@ -92,6 +134,139 @@ import AppLayout from "@layouts/AppLayout.astro";
                 .join(", ") || "—"
         );
     }
+
+    function escHtml(s: string): string {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    type RunningContainer = {
+        id: string;
+        names?: string[];
+        image: string;
+        state: string;
+        ports: any[];
+    };
+
+    function containerName(c: RunningContainer): string {
+        return c.names?.[0]?.replace(/^\//, "") ?? shortId(c.id);
+    }
+
+    // ── Running containers table ───────────────────────────────────────────────
+    const PAGE_SIZES = [25, 50, 100];
+    const DEFAULT_PAGE_SIZE = 25;
+    // "all" shows every row on a single page.
+    let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
+    let page = 1;
+    let running: RunningContainer[] = [];
+
+    // No sort until a header is clicked, so rows keep the order the API returned.
+    type SortKey = "name" | "image";
+    let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+
+    function compare(a: RunningContainer, b: RunningContainer, key: SortKey): number {
+        if (key === "image") return a.image.localeCompare(b.image);
+        return containerName(a).localeCompare(containerName(b));
+    }
+
+    function sortedRunning(): RunningContainer[] {
+        if (!sort) return running;
+        const { key, dir } = sort;
+        const sign = dir === "asc" ? 1 : -1;
+        // Array.prototype.sort is stable, so equal keys keep API order.
+        return [...running].sort((a, b) => sign * compare(a, b, key));
+    }
+
+    function renderSortHeaders(): void {
+        document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+            const current = sort;
+            const state =
+                current && current.key === btn.dataset.sort
+                    ? current.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                    : "none";
+            btn.parentElement?.setAttribute("aria-sort", state);
+        });
+    }
+
+    const tableBody = document.getElementById("running-tbody");
+    const pager = document.getElementById("pager");
+    const pagerRange = document.getElementById("pager-range");
+    const pagerPage = document.getElementById("pager-page");
+    const pagerPrev = document.querySelector<HTMLButtonElement>("#pager-prev");
+    const pagerNext = document.querySelector<HTMLButtonElement>("#pager-next");
+    const pagerSize = document.querySelector<HTMLSelectElement>("#pager-size");
+
+    function setPagerHidden(hidden: boolean): void {
+        if (pager) pager.hidden = hidden;
+    }
+
+    function renderPage(): void {
+        if (!tableBody) return;
+
+        if (running.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="4" class="loading-cell">No containers running.</td></tr>';
+            setPagerHidden(true);
+            return;
+        }
+
+        const sorted = sortedRunning();
+        const size = pageSize === "all" ? running.length : pageSize;
+        const pageCount = Math.ceil(running.length / size);
+        page = Math.min(Math.max(page, 1), pageCount);
+        const start = (page - 1) * size;
+        const visible = sorted.slice(start, start + size);
+
+        tableBody.innerHTML = "";
+        for (const c of visible) {
+            const name = containerName(c);
+            const ports = formatPorts(c.ports);
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+          <td class="truncate-cell" title="${escHtml(name)}">
+            <a href="/containers" class="container-link">${escHtml(name)}</a>
+            <small class="container-id">${shortId(c.id)}</small>
+          </td>
+          <td class="truncate-cell" title="${escHtml(c.image)}"><span class="mono">${escHtml(c.image)}</span></td>
+          <td><span class="badge badge--running">running</span></td>
+          <td class="truncate-cell" title="${escHtml(ports)}">${escHtml(ports)}</td>
+        `;
+            tableBody.appendChild(tr);
+        }
+
+        setPagerHidden(false);
+        if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${running.length}`;
+        if (pagerPage) pagerPage.textContent = `Page ${page} of ${pageCount}`;
+        if (pagerPrev) pagerPrev.disabled = page <= 1;
+        if (pagerNext) pagerNext.disabled = page >= pageCount;
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const key = btn.dataset.sort as SortKey;
+            sort = { key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" };
+            page = 1;
+            renderSortHeaders();
+            renderPage();
+        });
+    });
+
+    pagerSize?.addEventListener("change", () => {
+        const value = pagerSize.value;
+        const parsed = Number(value);
+        pageSize = value === "all" || !PAGE_SIZES.includes(parsed) ? "all" : parsed;
+        page = 1;
+        renderPage();
+    });
+
+    pagerPrev?.addEventListener("click", () => {
+        page--;
+        renderPage();
+    });
+    pagerNext?.addEventListener("click", () => {
+        page++;
+        renderPage();
+    });
 
     function formatRate(bytesPerSec: number) {
         return `${formatBytes(bytesPerSec)}/s`;
@@ -185,27 +360,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             document.getElementById("stat-networks-inuse")!.textContent = `${d.networks.in_use} in use`;
             document.getElementById("stat-networks-unused")!.textContent = `${d.networks.unused} unused`;
 
-            const running = containers.filter((c: any) => c.state === "running");
-            const tbody = document.getElementById("running-tbody")!;
-            if (running.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" class="loading-cell">No containers running.</td></tr>';
-                return;
-            }
-            tbody.innerHTML = "";
-            for (const c of running) {
-                const name = c.names?.[0]?.replace(/^\//, "") ?? shortId(c.id);
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-          <td>
-            <a href="/containers" class="container-link">${name}</a>
-            <small class="container-id">${shortId(c.id)}</small>
-          </td>
-          <td><span class="mono">${c.image}</span></td>
-          <td><span class="badge badge--running">running</span></td>
-          <td>${formatPorts(c.ports)}</td>
-        `;
-                tbody.appendChild(tr);
-            }
+            running = containers.filter((c: RunningContainer) => c.state === "running");
+            renderPage();
         } catch (err: any) {
             toast.error(err.message);
         }
@@ -287,6 +443,21 @@ import AppLayout from "@layouts/AppLayout.astro";
     .mono {
         font-family: monospace;
         font-size: 13px;
+    }
+
+    .running-table {
+        table-layout: fixed;
+        min-width: 720px;
+
+        .col-name {
+            width: 30%;
+        }
+        .col-image {
+            width: 30%;
+        }
+        .col-status {
+            width: 110px;
+        }
     }
 
     .loading-cell {

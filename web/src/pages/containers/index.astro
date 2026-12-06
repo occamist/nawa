@@ -408,12 +408,6 @@ import AppLayout from "@layouts/AppLayout.astro";
             width: 250px;
         }
     }
-    // Rows are injected via innerHTML, so they don't carry the scoped attribute.
-    :global(.containers-table .truncate-cell) {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
 
     .loading-cell {
         text-align: center;

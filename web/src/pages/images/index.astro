@@ -302,7 +302,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             const label = `${repo}:${tag}`;
             const tr = document.createElement("tr");
             tr.innerHTML = `
-          <td class="repo-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
+          <td class="truncate-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
           <td><span class="tag-pill">${escHtml(tag)}</span></td>
           <td><span class="mono small">${shortId(img.id)}</span></td>
           <td>${formatBytes(img.size)}</td>
@@ -522,12 +522,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         .col-actions {
             width: 110px;
         }
-    }
-    // Rows are injected via innerHTML, so they don't carry the scoped attribute.
-    :global(.images-table .repo-cell) {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     .loading-cell {

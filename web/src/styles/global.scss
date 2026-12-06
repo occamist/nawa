@@ -152,6 +152,13 @@ a {
     border-radius: var(--radius-card);
 }
 
+// Cell that clips long text with an ellipsis. Needs a fixed-layout table (or a width) to take effect.
+.truncate-cell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;
