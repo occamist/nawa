@@ -24,11 +24,13 @@ All configuration is via environment variables.
 | `JWT_SECRET`     | yes      |           | Secret used to sign JWT tokens     |
 | `ADMIN_USERNAME` | no       | `admin`   | Admin username                     |
 | `ADMIN_PASSWORD` | no       | generated if unset | Admin password            |
+| `DATA_DIR`       | no       | `data`    | Directory for DB and the generated initial password |
 | `COOKIE_SECURE`  | no       | `false`   | Set to `true` behind HTTPS         |
 
 ## Getting Started
 
-If you have the binary, below will run on localhost:5555. On first run, if no admin password is set, one is generated and printed to the terminal only ONCE!
+If you have the binary, below will run on localhost:5555. On first run, if no admin password is set via config, 
+one will be generated and written to `data/initial-admin-password`. Password is never printed to the logs.
 
 ```sh
 JWT_SECRET=your-secret nawa

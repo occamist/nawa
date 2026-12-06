@@ -1,5 +1,6 @@
 webdist/dist/*
 !webdist/dist/.gitkeep
 nawa.db*
+data/
 tmp/
 .zed/

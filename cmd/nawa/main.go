@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 	"uuid"
@@ -23,6 +24,8 @@ import (
 )
 
 const (
+	initialPasswordFile = "initial-admin-password"
+
 	requestTimeout  = 30 * time.Second
 	shutdownTimeout = 5 * time.Second
 )
@@ -53,7 +56,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	s, err := store.New(ctx, "nawa.db")
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return fmt.Errorf("create data dir failed: %v", err)
+	}
+
+	s, err := store.New(ctx, filepath.Join(cfg.DataDir, "nawa.db"))
 	if err != nil {
 		return fmt.Errorf("db connect failed: %v", err)
 	}
@@ -67,7 +74,10 @@ func run() error {
 		adminPassword := cfg.AdminPassword
 		if adminPassword == "" {
 			adminPassword = uuid.New().String()
-			slog.Info("generated admin credentials — SAVE THESE, SHOWN ONLY ONCE", "username", cfg.AdminUsername, "password", adminPassword)
+			path := filepath.Join(cfg.DataDir, initialPasswordFile)
+			if err := os.WriteFile(path, []byte(adminPassword+"\n"), 0o600); err != nil {
+				return fmt.Errorf("write initial admin password failed: %v", err)
+			}
 		}
 		if err := s.Seed(ctx, cfg.AdminUsername, adminPassword); err != nil {
 			return fmt.Errorf("seed failed: %v", err)
