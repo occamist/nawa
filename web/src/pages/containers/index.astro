@@ -9,22 +9,66 @@ import AppLayout from "@layouts/AppLayout.astro";
         <PageHeader title="Containers" countId="container-count" />
 
         <div class="table-wrap">
-            <table id="containers-table">
+            <table id="containers-table" class="containers-table">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th>ID</th>
-                        <th>Image</th>
-                        <th>Status</th>
-                        <th>Ports</th>
-                        <th>Actions</th>
+                        <th class="col-name" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="name">
+                                Name
+                            </button>
+                        </th>
+                        <th class="col-id" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="id">
+                                ID
+                            </button>
+                        </th>
+                        <th class="col-image" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="image">
+                                Image
+                            </button>
+                        </th>
+                        <th class="col-status" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="status">
+                                Status
+                            </button>
+                        </th>
+                        <th class="col-ports">Ports</th>
+                        <th class="col-actions">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="containers-tbody">
-                    <tr><td colspan="6" class="loading-cell">Loading…</td></tr>
+                    <tr>
+                        <td colspan="6" class="loading-cell">
+                            Loading…
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         </div>
+
+        <nav id="pager" class="pager" aria-label="Pagination" hidden>
+            <span id="pager-range" class="pager__range"></span>
+            <div class="pager__controls">
+                <label for="pager-size" class="pager__label">
+                    Rows per page
+                </label>
+                <select id="pager-size" class="pager__size">
+                    <option value="25" selected>
+                        25
+                    </option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="all">All</option>
+                </select>
+                <button id="pager-prev" class="btn btn--action" type="button">
+                    Previous
+                </button>
+                <span id="pager-page" class="pager__page"></span>
+                <button id="pager-next" class="btn btn--action" type="button">
+                    Next
+                </button>
+            </div>
+        </nav>
     </main>
 
     <ConfirmModal />
@@ -76,6 +120,14 @@ import AppLayout from "@layouts/AppLayout.astro";
         return id.startsWith("sha256:") ? id.slice(7, 19) : id.slice(0, 12);
     }
 
+    function escHtml(s: string): string {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function containerName(c: Container): string {
+        return c.names?.[0]?.replace(/^\//, "") ?? shortId(c.id);
+    }
+
     async function fetchContainers(): Promise<Container[] | undefined> {
         const res = await sessionFetch(RouteV1.Containers);
         if (!res) return;
@@ -117,56 +169,164 @@ import AppLayout from "@layouts/AppLayout.astro";
         const tr = document.createElement("tr");
         tr.dataset.id = c.id;
 
-        const name = c.names?.[0]?.replace(/^\//, "") ?? shortId(c.id);
+        const name = containerName(c);
         const isRunning = c.state === "running";
 
         tr.innerHTML = `
-      <td><span class="container-name">${name}</span></td>
+      <td class="truncate-cell" title="${escHtml(name)}"><span class="container-name">${escHtml(name)}</span></td>
       <td><span class="container-id">${shortId(c.id)}</span></td>
-      <td><span class="image-name">${c.image}</span></td>
-      <td><span class="badge ${stateClass(c.state)}">${c.state}</span></td>
-      <td>${formatPorts(c.ports)}</td>
+      <td class="truncate-cell" title="${escHtml(c.image)}"><span class="image-name">${escHtml(c.image)}</span></td>
+      <td><span class="badge ${stateClass(c.state)}">${escHtml(c.state)}</span></td>
+      <td class="truncate-cell" title="${escHtml(formatPorts(c.ports))}">${escHtml(formatPorts(c.ports))}</td>
       <td class="actions-cell">
         <button
           class="btn btn--action ${isRunning ? "btn--action-stop" : "btn--action-start"} action-btn"
           data-action="${isRunning ? "stop" : "start"}"
           data-id="${c.id}"
-          data-name="${name}"
+          data-name="${escHtml(name)}"
         >${isRunning ? "Stop" : "Start"}</button>
         <a href="/containers/logs?id=${c.id}&name=${encodeURIComponent(name)}" class="btn btn--action btn--action-logs">Logs</a>
         <button
           class="btn btn--action btn--action-danger action-btn"
           data-action="remove"
           data-id="${c.id}"
-          data-name="${name}"
+          data-name="${escHtml(name)}"
         >Remove</button>
       </td>
     `;
         return tr;
     }
 
+    const PAGE_SIZES = [25, 50, 100];
+    const DEFAULT_PAGE_SIZE = 25;
+    // "all" shows every row on a single page.
+    let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
+    let page = 1;
+    let containers: Container[] = [];
+
+    // No sort until a header is clicked, so rows keep the order the API returned.
+    type SortKey = "name" | "id" | "image" | "status";
+    let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+
+    function compare(a: Container, b: Container, key: SortKey): number {
+        switch (key) {
+            case "name":
+                return containerName(a).localeCompare(containerName(b));
+            case "id":
+                return shortId(a.id).localeCompare(shortId(b.id));
+            case "image":
+                return a.image.localeCompare(b.image);
+            case "status":
+                return a.state.localeCompare(b.state);
+        }
+    }
+
+    function sortedContainers(): Container[] {
+        if (!sort) return containers;
+        const { key, dir } = sort;
+        const sign = dir === "asc" ? 1 : -1;
+        // Array.prototype.sort is stable, so equal keys keep API order.
+        return [...containers].sort((a, b) => sign * compare(a, b, key));
+    }
+
+    function renderSortHeaders(): void {
+        document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+            const current = sort;
+            const state =
+                current && current.key === btn.dataset.sort
+                    ? current.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                    : "none";
+            btn.parentElement?.setAttribute("aria-sort", state);
+        });
+    }
+
+    const tableBody = document.getElementById("containers-tbody");
+    const countEl = document.getElementById("container-count");
+    const pager = document.getElementById("pager");
+    const pagerRange = document.getElementById("pager-range");
+    const pagerPage = document.getElementById("pager-page");
+    const pagerPrev = document.querySelector<HTMLButtonElement>("#pager-prev");
+    const pagerNext = document.querySelector<HTMLButtonElement>("#pager-next");
+    const pagerSize = document.querySelector<HTMLSelectElement>("#pager-size");
+
+    function setPagerHidden(hidden: boolean): void {
+        if (pager) pager.hidden = hidden;
+    }
+
+    function renderPage(): void {
+        if (!tableBody) return;
+
+        if (containers.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No containers found.</td></tr>';
+            setPagerHidden(true);
+            return;
+        }
+
+        const sorted = sortedContainers();
+        const size = pageSize === "all" ? containers.length : pageSize;
+        const pageCount = Math.ceil(containers.length / size);
+        page = Math.min(Math.max(page, 1), pageCount);
+        const start = (page - 1) * size;
+        const visible = sorted.slice(start, start + size);
+
+        tableBody.innerHTML = "";
+        visible.forEach((c) => tableBody.appendChild(renderRow(c)));
+
+        setPagerHidden(false);
+        if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${containers.length}`;
+        if (pagerPage) pagerPage.textContent = `Page ${page} of ${pageCount}`;
+        if (pagerPrev) pagerPrev.disabled = page <= 1;
+        if (pagerNext) pagerNext.disabled = page >= pageCount;
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const key = btn.dataset.sort as SortKey;
+            sort = { key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" };
+            page = 1;
+            renderSortHeaders();
+            renderPage();
+        });
+    });
+
+    pagerSize?.addEventListener("change", () => {
+        const value = pagerSize.value;
+        const parsed = Number(value);
+        pageSize = value === "all" || !PAGE_SIZES.includes(parsed) ? "all" : parsed;
+        page = 1;
+        renderPage();
+    });
+
+    pagerPrev?.addEventListener("click", () => {
+        page--;
+        renderPage();
+    });
+    pagerNext?.addEventListener("click", () => {
+        page++;
+        renderPage();
+    });
+
     async function load() {
-        const tbody = document.getElementById("containers-tbody")!;
         try {
-            const containers = await fetchContainers();
-            if (!containers) return;
+            const fetched = await fetchContainers();
+            if (!fetched) return;
 
-            document.getElementById("container-count")!.textContent = `${containers.length}`;
-
-            if (containers.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="loading-cell">No containers found.</td></tr>';
-                return;
-            }
-            tbody.innerHTML = "";
-            containers.forEach((c) => tbody.appendChild(renderRow(c)));
+            containers = fetched;
+            if (countEl) countEl.textContent = `${containers.length}`;
+            renderPage();
         } catch (err: any) {
             toast.error(err.message);
-            tbody.innerHTML = '<tr><td colspan="5" class="loading-cell">Failed to load containers.</td></tr>';
+            if (tableBody) {
+                tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load containers.</td></tr>';
+            }
+            setPagerHidden(true);
         }
     }
 
     // ── Action delegation ──────────────────────────────────────────────────────
-    document.getElementById("containers-tbody")!.addEventListener("click", async (e) => {
+    tableBody?.addEventListener("click", async (e) => {
         const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".action-btn");
         if (!btn) return;
 
@@ -190,7 +350,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             return;
         }
 
-        const originalText = btn.textContent!;
+        const originalText = btn.textContent ?? "";
         btn.disabled = true;
         btn.textContent = action === "start" ? "Starting…" : "Stopping…";
         btn.classList.add("btn--loading");
@@ -226,6 +386,33 @@ import AppLayout from "@layouts/AppLayout.astro";
         font-family: monospace;
         font-size: 13px;
         color: var(--color-text-muted);
+    }
+
+    .containers-table {
+        table-layout: fixed;
+        min-width: 960px;
+
+        .col-name {
+            width: 20%;
+        }
+        .col-id {
+            width: 130px;
+        }
+        .col-image {
+            width: 24%;
+        }
+        .col-status {
+            width: 110px;
+        }
+        .col-actions {
+            width: 250px;
+        }
+    }
+    // Rows are injected via innerHTML, so they don't carry the scoped attribute.
+    :global(.containers-table .truncate-cell) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .loading-cell {

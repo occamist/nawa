@@ -184,6 +184,84 @@ table {
     }
 }
 
+// ── Sortable headers & pager ─────────────────────────────────────────────────────
+// Shared by the paginated tables (images, containers).
+.sort-btn {
+    all: unset;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-transform: inherit;
+    letter-spacing: inherit;
+
+    // Fixed-width indicator so ↕ / ↑ / ↓ never change the header's width.
+    &::after {
+        content: "↕";
+        opacity: 0.35;
+        display: inline-block;
+        width: 1em;
+        text-align: center;
+    }
+    &:hover,
+    &:focus-visible {
+        color: var(--color-text);
+    }
+    &:focus-visible {
+        outline: 2px solid var(--color-action);
+        outline-offset: 2px;
+    }
+}
+th[aria-sort="ascending"] .sort-btn::after {
+    content: "↑";
+    opacity: 1;
+}
+th[aria-sort="descending"] .sort-btn::after {
+    content: "↓";
+    opacity: 1;
+}
+
+.pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    font-size: 13px;
+    color: var(--color-text-helper);
+
+    &[hidden] {
+        display: none;
+    }
+
+    &__controls {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    &__label {
+        font-size: 12px;
+        user-select: none;
+    }
+
+    &__size {
+        background: var(--color-bg-deep);
+        color: var(--color-text-muted);
+        border: 1px solid var(--color-border-input);
+        border-radius: var(--radius-md);
+        padding: 3px 8px;
+        font-size: 13px;
+        font-family: var(--font-system);
+        cursor: pointer;
+        outline: none;
+
+        &:focus {
+            border-color: var(--color-action);
+        }
+    }
+}
+
 // ── Status badge ─────────────────────────────────────────────────────────────────
 .badge {
     display: inline-block;
