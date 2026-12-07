@@ -1,15 +1,28 @@
 package handlers
 
 import (
-	"encoding/json"
+	"context"
+	"log/slog"
 	"net/http"
+	"time"
+
+	"github.com/docker/docker/client"
 )
 
-func Healthz() http.HandlerFunc {
+// healthzTimeout bounds the Docker ping so a hung daemon fails the check instead of hanging the probe.
+const healthzTimeout = 15 * time.Second
+
+// Healthz reports whether the server can reach the Docker daemon.
+func Healthz(dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
-			http.Error(w, "Currently server is unhealthy", http.StatusInternalServerError)
+		ctx, cancel := context.WithTimeout(r.Context(), healthzTimeout)
+		defer cancel()
+
+		code := http.StatusOK
+		if _, err := dc.Ping(ctx); err != nil {
+			slog.Error("healthz docker ping", "err", err)
+			code = http.StatusServiceUnavailable
 		}
+		w.WriteHeader(code)
 	}
 }

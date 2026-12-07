@@ -106,7 +106,7 @@ func run() error {
 
 	root := router.New(mux)
 	root.Handle("/", frontend)
-	root.HandleFunc("GET /healthz", handlers.Healthz())
+	root.HandleFunc("GET /healthz", handlers.Healthz(dc))
 
 	root.Route("/api/v1", func(api *router.Group) {
 		api.HandleFunc("POST /auth/login", handlers.Login(s, cfg, ratelimiter))
