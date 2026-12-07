@@ -64,7 +64,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             </StatCard>
         </div>
 
-        <div class="section-heading">Running containers</div>
+        <div class="section-heading">Active containers</div>
 
         <div class="table-wrap">
             <table class="running-table">
@@ -126,24 +126,11 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-    import { formatBytes } from "@libs/format";
+    import { escHTML, formatBytes } from "@libs/format";
+    import { type Port, renderPorts } from "@libs/ports";
 
     function shortId(id: string) {
         return id.startsWith("sha256:") ? id.slice(7, 19) : id.slice(0, 12);
-    }
-
-    function formatPorts(ports: any[]) {
-        if (!ports?.length) return "—";
-        return (
-            ports
-                .filter((p) => p.public_port)
-                .map((p) => `${p.public_port}:${p.private_port}/${p.type}`)
-                .join(", ") || "—"
-        );
-    }
-
-    function escHtml(s: string): string {
-        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     type RunningContainer = {
@@ -151,11 +138,19 @@ import AppLayout from "@layouts/AppLayout.astro";
         names?: string[];
         image: string;
         state: string;
-        ports: any[];
+        status: string;
+        ports: Port[];
     };
 
     function containerName(c: RunningContainer): string {
         return c.names?.[0]?.replace(/^\//, "") ?? shortId(c.id);
+    }
+
+    // Docker appends the health check result to the status text, if one is configured.
+    function statusClass(status: string): string {
+        if (status.includes("(unhealthy)")) return "badge--unhealthy";
+        if (status.includes("(health: starting)")) return "badge--starting";
+        return "badge--up";
     }
 
     // ── Running containers table ───────────────────────────────────────────────
@@ -227,16 +222,15 @@ import AppLayout from "@layouts/AppLayout.astro";
         tableBody.innerHTML = "";
         for (const c of visible) {
             const name = containerName(c);
-            const ports = formatPorts(c.ports);
             const tr = document.createElement("tr");
             tr.innerHTML = `
-          <td class="truncate-cell" title="${escHtml(name)}">
-            <a href="/containers" class="container-link">${escHtml(name)}</a>
+          <td class="truncate-cell" title="${escHTML(name)}">
+            <a href="/containers" class="container-link">${escHTML(name)}</a>
             <small class="container-id">${shortId(c.id)}</small>
           </td>
-          <td class="truncate-cell" title="${escHtml(c.image)}"><span class="mono">${escHtml(c.image)}</span></td>
-          <td><span class="badge badge--running">running</span></td>
-          <td class="truncate-cell" title="${escHtml(ports)}">${escHtml(ports)}</td>
+          <td class="truncate-cell" title="${escHTML(c.image)}"><span class="mono">${escHTML(c.image)}</span></td>
+          <td class="truncate-cell" title="${escHTML(c.status)}"><span class="badge ${statusClass(c.status)}">${escHTML(c.status)}</span></td>
+          <td>${renderPorts(c.ports)}</td>
         `;
             tableBody.appendChild(tr);
         }
@@ -518,7 +512,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     .running-table {
         table-layout: fixed;
-        min-width: 720px;
+        min-width: 900px;
 
         .col-name {
             width: 30%;
@@ -527,7 +521,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             width: 30%;
         }
         .col-status {
-            width: 110px;
+            width: 220px;
         }
     }
 

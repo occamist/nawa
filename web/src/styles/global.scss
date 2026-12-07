@@ -347,17 +347,18 @@ th[aria-sort="descending"] .sort-btn::after {
     font-weight: 600;
     letter-spacing: 0.5px;
 
-    &--running {
-        background: rgba(20, 198, 203, 0.15);
-        color: #14c6cb;
-        border: 1px solid rgba(20, 198, 203, 0.4);
-    }
     &--exited {
         background: rgba(101, 106, 118, 0.2);
         color: #656a76;
         border: 1px solid rgba(101, 106, 118, 0.4);
     }
-    &--paused {
+    &--unhealthy {
+        background: rgba(115, 30, 37, 0.3);
+        color: #e57373;
+        border: 1px solid rgba(229, 115, 115, 0.4);
+    }
+    &--paused,
+    &--starting {
         background: rgba(187, 90, 0, 0.15);
         color: #e8922a;
         border: 1px solid rgba(187, 90, 0, 0.4);
@@ -367,7 +368,8 @@ th[aria-sort="descending"] .sort-btn::after {
         color: #2b89ff;
         border: 1px solid rgba(16, 96, 255, 0.3);
     }
-    &--in-use {
+    &--in-use,
+    &--up {
         background: rgba(123, 66, 188, 0.15);
         color: #7b42bc;
         border: 1px solid rgba(123, 66, 188, 0.4);
@@ -376,6 +378,30 @@ th[aria-sort="descending"] .sort-btn::after {
         background: rgba(101, 106, 118, 0.2);
         color: #656a76;
         border: 1px solid rgba(101, 106, 118, 0.4);
+    }
+}
+
+// ── Port tags ────────────────────────────────────────────────────────────────────
+.port-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+.port-tag {
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(20, 198, 203, 0.4);
+    background: rgba(20, 198, 203, 0.15);
+    color: #14c6cb;
+    font-family: monospace;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+
+    &--exposed {
+        border-color: rgba(101, 106, 118, 0.4);
+        background: rgba(101, 106, 118, 0.2);
+        color: #8c909c;
     }
 }
 

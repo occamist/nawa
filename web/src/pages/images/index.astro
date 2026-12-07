@@ -31,6 +31,11 @@ import AppLayout from "@layouts/AppLayout.astro";
             <table class="images-table">
                 <thead>
                     <tr>
+                        <th class="col-id" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="id">
+                                ID
+                            </button>
+                        </th>
                         <th class="col-repo" aria-sort="none">
                             <button type="button" class="sort-btn" data-sort="repo">
                                 Repository
@@ -39,11 +44,6 @@ import AppLayout from "@layouts/AppLayout.astro";
                         <th class="col-tag" aria-sort="none">
                             <button type="button" class="sort-btn" data-sort="tag">
                                 Tag
-                            </button>
-                        </th>
-                        <th class="col-id" aria-sort="none">
-                            <button type="button" class="sort-btn" data-sort="id">
-                                ID
                             </button>
                         </th>
                         <th class="col-size" aria-sort="none">
@@ -259,9 +259,9 @@ import AppLayout from "@layouts/AppLayout.astro";
             const label = `${repo}:${tag}`;
             const tr = document.createElement("tr");
             tr.innerHTML = `
+          <td><span class="mono small">${shortId(img.id)}</span></td>
           <td class="truncate-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
           <td><span class="tag-pill">${escHtml(tag)}</span></td>
-          <td><span class="mono small">${shortId(img.id)}</span></td>
           <td>${formatBytes(img.size)}</td>
           <td>${statusBadge}</td>
           <td>

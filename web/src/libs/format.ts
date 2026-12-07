@@ -7,3 +7,7 @@ export function formatBytes(bytes: number) {
   if (bytes >= 1024 ** 2) return `${trim(bytes / 1024 ** 2)} MiB`;
   return `${(bytes / 1024).toFixed(0)} KiB`;
 }
+
+export function escHTML(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}

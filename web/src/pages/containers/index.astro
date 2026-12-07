@@ -12,14 +12,14 @@ import AppLayout from "@layouts/AppLayout.astro";
             <table id="containers-table" class="containers-table">
                 <thead>
                     <tr>
-                        <th class="col-name" aria-sort="none">
-                            <button type="button" class="sort-btn" data-sort="name">
-                                Name
-                            </button>
-                        </th>
                         <th class="col-id" aria-sort="none">
                             <button type="button" class="sort-btn" data-sort="id">
                                 ID
+                            </button>
+                        </th>
+                        <th class="col-name" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="name">
+                                Name
                             </button>
                         </th>
                         <th class="col-image" aria-sort="none">
@@ -78,13 +78,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-
-    type Port = {
-        ip?: string;
-        private_port: number;
-        public_port?: number;
-        type: string;
-    };
+    import { escHTML } from "@libs/format";
+    import { type Port, renderPorts } from "@libs/ports";
 
     type Container = {
         id: string;
@@ -98,7 +93,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     function stateClass(state: string): string {
         const map: Record<string, string> = {
-            running: "badge--running",
+            running: "badge--up",
             exited: "badge--exited",
             paused: "badge--paused",
             created: "badge--created",
@@ -106,22 +101,8 @@ import AppLayout from "@layouts/AppLayout.astro";
         return map[state] ?? "badge--exited";
     }
 
-    function formatPorts(ports: Port[]): string {
-        if (!ports?.length) return "—";
-        return (
-            ports
-                .filter((p) => p.public_port)
-                .map((p) => `${p.public_port}:${p.private_port}/${p.type}`)
-                .join(", ") || "—"
-        );
-    }
-
     function shortId(id: string): string {
         return id.startsWith("sha256:") ? id.slice(7, 19) : id.slice(0, 12);
-    }
-
-    function escHtml(s: string): string {
-        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     function containerName(c: Container): string {
@@ -173,24 +154,24 @@ import AppLayout from "@layouts/AppLayout.astro";
         const isRunning = c.state === "running";
 
         tr.innerHTML = `
-      <td class="truncate-cell" title="${escHtml(name)}"><span class="container-name">${escHtml(name)}</span></td>
       <td><span class="container-id">${shortId(c.id)}</span></td>
-      <td class="truncate-cell" title="${escHtml(c.image)}"><span class="image-name">${escHtml(c.image)}</span></td>
-      <td><span class="badge ${stateClass(c.state)}">${escHtml(c.state)}</span></td>
-      <td class="truncate-cell" title="${escHtml(formatPorts(c.ports))}">${escHtml(formatPorts(c.ports))}</td>
+      <td class="truncate-cell" title="${escHTML(name)}"><span class="container-name">${escHTML(name)}</span></td>
+      <td class="truncate-cell" title="${escHTML(c.image)}"><span class="image-name">${escHTML(c.image)}</span></td>
+      <td><span class="badge ${stateClass(c.state)}">${escHTML(c.state)}</span></td>
+      <td>${renderPorts(c.ports)}</td>
       <td class="actions-cell">
         <button
           class="btn btn--action ${isRunning ? "btn--action-stop" : "btn--action-start"} action-btn"
           data-action="${isRunning ? "stop" : "start"}"
           data-id="${c.id}"
-          data-name="${escHtml(name)}"
+          data-name="${escHTML(name)}"
         >${isRunning ? "Stop" : "Start"}</button>
         <a href="/containers/logs?id=${c.id}&name=${encodeURIComponent(name)}" class="btn btn--action btn--action-logs">Logs</a>
         <button
           class="btn btn--action btn--action-danger action-btn"
           data-action="remove"
           data-id="${c.id}"
-          data-name="${escHtml(name)}"
+          data-name="${escHTML(name)}"
         >Remove</button>
       </td>
     `;
@@ -390,7 +371,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     .containers-table {
         table-layout: fixed;
-        min-width: 960px;
+        min-width: 1100px;
 
         .col-name {
             width: 20%;
