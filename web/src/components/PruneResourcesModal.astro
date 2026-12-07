@@ -1,0 +1,187 @@
+---
+type Option = { value: string; label: string };
+type Group = { name: string; title: string; options: Option[] };
+
+// The first option of every group is the "none" default, so nothing is pruned until chosen.
+const groups: Group[] = [
+    {
+        name: "containers",
+        title: "Containers",
+        options: [
+            { value: "none", label: "None" },
+            { value: "stopped", label: "All stopped" },
+        ],
+    },
+    {
+        name: "images",
+        title: "Images",
+        options: [
+            { value: "none", label: "None" },
+            { value: "dangling", label: "Dangling only" },
+            { value: "all", label: "All unused" },
+        ],
+    },
+    {
+        name: "networks",
+        title: "Networks",
+        options: [
+            { value: "none", label: "None" },
+            { value: "unused", label: "All unused" },
+        ],
+    },
+    {
+        name: "volumes",
+        title: "Volumes",
+        options: [
+            { value: "none", label: "None" },
+            { value: "anonymous", label: "Unnamed only" },
+            { value: "all", label: "All unused" },
+        ],
+    },
+];
+---
+
+<div
+    id="prune-modal"
+    class="modal-backdrop"
+    style="display:none"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="prune-modal-title"
+>
+    <div class="modal modal--wide">
+        <h2 class="modal__title" id="prune-modal-title">
+            Prune resources?
+        </h2>
+        <p class="modal__body prune-intro">
+            Select the resources you want to prune. This action permanently removes unused data and cannot be undone.
+        </p>
+
+        <form id="prune-form">
+            {groups.map((g) => (
+                <div class="prune-row">
+                    <label class="prune-row__title" for={`prune-${g.name}`}>
+                        {g.title}
+                    </label>
+                    <select class="prune-select" id={`prune-${g.name}`} name={g.name}>
+                        {g.options.map((o, i) => (
+                            <option value={o.value} selected={i === 0}>
+                                {o.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            ))}
+
+            <div class="modal__actions">
+                <button type="submit" class="btn btn--danger-solid" id="prune-confirm">
+                    Prune
+                </button>
+                <button type="button" class="btn btn--dark" id="prune-cancel">
+                    Cancel
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function init() {
+        const modal = document.getElementById("prune-modal");
+        const form = document.querySelector<HTMLFormElement>("#prune-form");
+        const cancelBtn = document.querySelector<HTMLButtonElement>("#prune-cancel");
+        if (!modal || !form || !cancelBtn) return;
+
+        const selection = () => {
+            const data = new FormData(form);
+            const pick = (name: string) => String(data.get(name) ?? "none");
+            return {
+                containers: pick("containers"),
+                images: pick("images"),
+                networks: pick("networks"),
+                volumes: pick("volumes"),
+            };
+        };
+
+        const open = () => {
+            form.reset();
+            modal.style.display = "flex";
+        };
+
+        const close = () => {
+            modal.style.display = "none";
+        };
+
+        document.addEventListener("prune:open", open);
+        cancelBtn.addEventListener("click", close);
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) close();
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") close();
+        });
+
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const detail = selection();
+            close();
+            document.dispatchEvent(new CustomEvent("prune:confirm", { detail }));
+        });
+    }
+
+    init();
+</script>
+
+<style lang="scss">
+    .prune-intro {
+        margin-bottom: var(--space-4);
+    }
+
+    .prune-row {
+        display: grid;
+        grid-template-columns: 1fr 180px;
+        gap: var(--space-4);
+        align-items: center;
+        padding: var(--space-3) 0;
+        border-top: 1px solid rgba(178, 182, 189, 0.15);
+
+        &__title {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--color-text);
+        }
+
+        @media (max-width: 480px) {
+            grid-template-columns: 1fr;
+            gap: var(--space-2);
+        }
+    }
+
+    .modal__actions {
+        margin-top: var(--space-5);
+    }
+
+    .prune-select {
+        width: 100%;
+        background: var(--color-bg-deep);
+        color: var(--color-text-muted);
+        border: 1px solid var(--color-border-input);
+        border-radius: var(--radius-md);
+        padding: 7px 10px;
+        font-size: 13px;
+        font-family: var(--font-system);
+        cursor: pointer;
+        outline: none;
+
+        &:focus {
+            border-color: var(--color-action);
+        }
+
+        // Anything other than "None" gets the accent so the selection is visible at a glance.
+        &:not(:has(option[value="none"]:checked)) {
+            border-color: rgba(24, 104, 242, 0.6);
+            color: var(--color-text);
+        }
+    }
+</style>

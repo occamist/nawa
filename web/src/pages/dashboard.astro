@@ -1,12 +1,17 @@
 ---
 import PageHeader from "@components/PageHeader.astro";
+import PruneResourcesModal from "@components/PruneResourcesModal.astro";
 import StatCard from "@components/StatCard.astro";
 import AppLayout from "@layouts/AppLayout.astro";
 ---
 
 <AppLayout title="Dashboard">
     <main class="page">
-        <PageHeader title="Dashboard" />
+        <PageHeader title="Dashboard">
+            <button id="prune-btn" class="btn prune-btn">
+                Prune
+            </button>
+        </PageHeader>
 
         <div class="section-heading">
             Host
@@ -113,6 +118,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             </div>
         </nav>
     </main>
+
+    <PruneResourcesModal />
 </AppLayout>
 
 <script>
@@ -366,6 +373,70 @@ import AppLayout from "@layouts/AppLayout.astro";
             toast.error(err.message);
         }
     }
+
+    // ── Prune ───────────────────────────────────────────────────────────
+    type PruneSelection = { containers: string; images: string; networks: string; volumes: string };
+    type PruneResult = {
+        containers_deleted: number;
+        images_deleted: number;
+        networks_deleted: number;
+        volumes_deleted: number;
+        space_reclaimed: number;
+    };
+
+    function pruneSummary(r: PruneResult): string {
+        const counts: [number, string][] = [
+            [r.containers_deleted, "container"],
+            [r.images_deleted, "image"],
+            [r.networks_deleted, "network"],
+            [r.volumes_deleted, "volume"],
+        ];
+        const parts = counts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}${n === 1 ? "" : "s"}`);
+
+        if (parts.length === 0) return "Nothing to prune";
+        return `Pruned ${parts.join(", ")}, reclaimed ${formatBytes(r.space_reclaimed)}`;
+    }
+
+    const pruneBtn = document.querySelector<HTMLButtonElement>("#prune-btn");
+    pruneBtn?.addEventListener("click", () => {
+        document.dispatchEvent(new CustomEvent("prune:open"));
+    });
+
+    document.addEventListener("prune:confirm", async (e: Event) => {
+        const selection = (e as CustomEvent<PruneSelection>).detail;
+
+        // Nothing selected: there is nothing to ask the server to do.
+        if (Object.values(selection).every((v) => v === "none")) {
+            toast.info("Nothing to prune");
+            return;
+        }
+
+        if (pruneBtn) {
+            pruneBtn.disabled = true;
+            pruneBtn.textContent = "Pruning…";
+        }
+        try {
+            const res = await sessionFetch(RouteV1.HostPrune, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(selection),
+            });
+            if (!res) return;
+            if (!res.ok) throw new Error(await res.text());
+
+            const result: PruneResult = await res.json();
+            toast.success(pruneSummary(result));
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            if (pruneBtn) {
+                pruneBtn.disabled = false;
+                pruneBtn.textContent = "Prune";
+            }
+            // Counts and the running table may have changed even if a later step failed.
+            await load();
+        }
+    });
 
     load();
 
