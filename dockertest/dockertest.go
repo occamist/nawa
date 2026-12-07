@@ -3,6 +3,8 @@ package dockertest
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -92,11 +94,26 @@ func WaitContainerExit(t *testing.T, dc *client.Client, id string) {
 	}
 }
 
+// NewClient returns a docker client connected to the host's docker daemon. It uses the environment variables to determine how to connect.
 func NewClient(t *testing.T) *client.Client {
 	t.Helper()
 	dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		t.Fatalf("failed to create docker client: %v", err)
+	}
+	return dc
+}
+
+// NewFakeClient returns a client connected to a fake daemon served by h. Use it for calls that would be destructive on a real host, such as pruning.
+func NewFakeClient(t *testing.T, h http.Handler) *client.Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	// no client.FromEnv here, so DOCKER_HOST can never point this client at a real daemon
+	dc, err := client.NewClientWithOpts(client.WithHost("tcp://"+srv.Listener.Addr().String()), client.WithVersion("1.47"))
+	if err != nil {
+		t.Fatalf("failed to create fake docker client: %v", err)
 	}
 	return dc
 }

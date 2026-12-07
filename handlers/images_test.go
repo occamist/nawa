@@ -26,7 +26,8 @@ func TestListImages(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/images", nil)
 	w := httptest.NewRecorder()
 
-	ListImages(dc)(w, req)
+	handler := ListImages(dc)
+	handler(w, req)
 	if !cmp.Equal(w.Code, http.StatusOK) {
 		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
 	}
@@ -58,7 +59,8 @@ func TestPullImage(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/images/pull", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 
-	PullImage(dc)(w, req)
+	handler := PullImage(dc)
+	handler(w, req)
 	if !cmp.Equal(w.Code, http.StatusOK) {
 		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
 	}
@@ -82,7 +84,8 @@ func TestPullImage_InvalidBody(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/images/pull", bytes.NewBufferString("not-json"))
 	w := httptest.NewRecorder()
 
-	PullImage(nil)(w, req)
+	handler := PullImage(nil)
+	handler(w, req)
 	if !cmp.Equal(http.StatusBadRequest, w.Code) {
 		t.Errorf("want status = %d, got status = %d\n %s", http.StatusBadRequest, w.Code, w.Body.String())
 	}
@@ -101,7 +104,8 @@ func TestPullImage_EmptyImageName(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/images/pull", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 
-	PullImage(nil)(w, req)
+	handler := PullImage(nil)
+	handler(w, req)
 	if !cmp.Equal(http.StatusBadRequest, w.Code) {
 		t.Errorf("want status = %d, got status = %d\n %s", http.StatusBadRequest, w.Code, w.Body.String())
 	}
@@ -123,7 +127,8 @@ func TestPullImage_NonExistentImage(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/images/pull", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 
-	PullImage(dc)(w, req)
+	handler := PullImage(dc)
+	handler(w, req)
 	if !cmp.Equal(http.StatusInternalServerError, w.Code) {
 		t.Errorf("want status = %d, got status = %d\n %s", http.StatusInternalServerError, w.Code, w.Body.String())
 	}
@@ -149,7 +154,8 @@ func TestRemoveImage(t *testing.T) {
 	req.SetPathValue("id", imageID)
 	w := httptest.NewRecorder()
 
-	RemoveImage(dc)(w, req)
+	handler := RemoveImage(dc)
+	handler(w, req)
 	if !cmp.Equal(http.StatusNoContent, w.Code) {
 		t.Errorf("want status = %d, got status = %d\n %s", http.StatusNoContent, w.Code, w.Body.String())
 	}
@@ -171,7 +177,8 @@ func TestRemoveImage_NotFound(t *testing.T) {
 	req.SetPathValue("id", "sha256:000000000000")
 	w := httptest.NewRecorder()
 
-	RemoveImage(dc)(w, req)
+	handler := RemoveImage(dc)
+	handler(w, req)
 	if !cmp.Equal(http.StatusInternalServerError, w.Code) {
 		t.Errorf("want status = %d, got status = %d\n %s", http.StatusInternalServerError, w.Code, w.Body.String())
 	}
