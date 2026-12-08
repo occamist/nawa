@@ -17,14 +17,14 @@ import (
 )
 
 type volumeContainer struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Paths []string `json:"paths"` // where the volume is mounted inside the container
 }
 
 type volumeSummary struct {
 	Name       string            `json:"name"`
 	Driver     string            `json:"driver"`
-	Mountpoint string            `json:"mountpoint"`
 	Created    int64             `json:"created"` // unix seconds, 0 if unknown
 	Size       string            `json:"size"`    // bytes, "N/A" if can't be measured
 	Containers []volumeContainer `json:"containers"`
@@ -61,7 +61,6 @@ func ListVolumes(dc *client.Client) http.HandlerFunc {
 			s := volumeSummary{
 				Name:       v.Name,
 				Driver:     v.Driver,
-				Mountpoint: v.Mountpoint,
 				Size:       "N/A",
 				Containers: []volumeContainer{},
 			}
@@ -88,6 +87,23 @@ func ListVolumes(dc *client.Client) http.HandlerFunc {
 	}
 }
 
+func RemoveVolume(dc *client.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !validID.MatchString(name) {
+			http.Error(w, "invalid volume name", http.StatusBadRequest)
+			return
+		}
+		// not forced, docker refuses to remove a volume a container still references
+		if err := dc.VolumeRemove(r.Context(), name, false); err != nil {
+			slog.Error("remove volume", "name", name, "err", err)
+			http.Error(w, "failed to remove volume: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // volumeUsers maps each volume name to the containers mounting it, running or not.
 func volumeUsers(containers []container.Summary) map[string][]volumeContainer {
 	users := make(map[string][]volumeContainer)
@@ -97,10 +113,17 @@ func volumeUsers(containers []container.Summary) map[string][]volumeContainer {
 			user.Name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		for _, m := range c.Mounts {
+			if m.Type != mount.TypeVolume {
+				continue
+			}
 			// one container can mount the same volume at several paths, list it once
-			if m.Type == mount.TypeVolume && !slices.Contains(users[m.Name], user) {
+			i := slices.IndexFunc(users[m.Name], func(u volumeContainer) bool { return u.ID == user.ID })
+			if i == -1 {
+				i = len(users[m.Name])
 				users[m.Name] = append(users[m.Name], user)
 			}
+			users[m.Name][i].Paths = append(users[m.Name][i].Paths, m.Destination)
+			slices.Sort(users[m.Name][i].Paths)
 		}
 	}
 	return users

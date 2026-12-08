@@ -124,6 +124,7 @@ func run() error {
 			protected.HandleFunc("POST /images/pull", handlers.PullImage(dc))
 			protected.HandleFunc("DELETE /images/{id}", handlers.RemoveImage(dc))
 			protected.HandleFunc("GET /volumes", handlers.ListVolumes(dc))
+			protected.HandleFunc("DELETE /volumes/{name}", handlers.RemoveVolume(dc))
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
 		})
 
