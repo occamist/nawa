@@ -4,5 +4,6 @@ export enum RouteV1 {
   HostStats = "/api/v1/host/stats",
   Containers = "/api/v1/containers",
   Images = "/api/v1/images",
+  Volumes = "/api/v1/volumes",
   HostPrune = "/api/v1/host/prune",
 }

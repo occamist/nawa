@@ -5,7 +5,8 @@ const trim = (n: number) => String(Number(n.toFixed(2)));
 export function formatBytes(bytes: number) {
   if (bytes >= 1024 ** 3) return `${trim(bytes / 1024 ** 3)} GiB`;
   if (bytes >= 1024 ** 2) return `${trim(bytes / 1024 ** 2)} MiB`;
-  return `${(bytes / 1024).toFixed(0)} KiB`;
+  if (bytes >= 1024) return `${trim(bytes / 1024)} KiB`;
+  return `${Math.round(bytes)} B`;
 }
 
 export function escHTML(s: string): string {
