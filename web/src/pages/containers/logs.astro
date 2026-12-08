@@ -45,6 +45,13 @@ import AppLayout from "@layouts/AppLayout.astro";
     const scrollBtn = document.getElementById("scroll-btn")!;
     const tailSelect = document.getElementById("tail-select") as HTMLSelectElement;
 
+    // Log rows are created here, so they need Astro's scope attribute for the styles below to match.
+    const scopeAttr = viewer.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"))!;
+    const applyScope = (el: Element) => {
+        el.setAttribute(scopeAttr, "");
+        el.querySelectorAll("*").forEach((child) => child.setAttribute(scopeAttr, ""));
+    };
+
     document.getElementById("logs-heading")!.textContent = `Logs @ ${containerName}`;
 
     let autoScroll = true;
@@ -139,6 +146,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                 content.appendChild(document.createTextNode(rest));
             }
             row.appendChild(content);
+            applyScope(row);
             fragment.appendChild(row);
         }
         viewer.appendChild(fragment);
@@ -211,10 +219,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     window.addEventListener("beforeunload", () => es?.close());
 </script>
 
-<style is:global lang="scss">
+<style lang="scss">
     // ── Log viewer ───────────────────────────────────────────────────────────────
-    // All child elements are runtime-created via document.createElement() —
-    // Astro cannot stamp them at build time, so is:global is required.
     .log-viewer {
         background: var(--color-bg-deep);
         border: 1px solid var(--color-border);
@@ -346,9 +352,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             background: rgba(20, 198, 203, 0.12);
         }
     }
-</style>
 
-<style lang="scss">
     .back-link {
         font-size: 13px;
         color: var(--color-text-helper);

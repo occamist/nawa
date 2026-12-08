@@ -165,7 +165,7 @@ import AppLayout from "@layouts/AppLayout.astro";
       <td>${renderPorts(c.ports)}</td>
       <td>${formatDate(c.created)}</td>
       <td><span class="badge ${stateClass(c.state)}">${escHTML(c.state)}</span></td>
-      <td class="actions-cell">
+      <td>
         <button
           class="btn btn--action ${isRunning ? "btn--action-stop" : "btn--action-start"} action-btn"
           data-action="${isRunning ? "stop" : "start"}"
@@ -232,6 +232,12 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     const tableBody = document.getElementById("containers-tbody");
+    // Rows are created here, so they need Astro's scope attribute for the styles below to match.
+    const scopeAttr = tableBody?.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"));
+    function scopeRows(): void {
+        if (!scopeAttr) return;
+        tableBody?.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
+    }
     const countEl = document.getElementById("container-count");
     const pager = document.getElementById("pager");
     const pagerRange = document.getElementById("pager-range");
@@ -249,6 +255,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         if (containers.length === 0) {
             tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">No containers found.</td></tr>';
+            scopeRows();
             setPagerHidden(true);
             return;
         }
@@ -262,6 +269,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         tableBody.innerHTML = "";
         visible.forEach((c) => tableBody.appendChild(renderRow(c)));
+        scopeRows();
 
         setPagerHidden(false);
         if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${containers.length}`;
@@ -309,6 +317,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             toast.error(err.message);
             if (tableBody) {
                 tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">Failed to load containers.</td></tr>';
+                scopeRows();
             }
             setPagerHidden(true);
         }
@@ -405,11 +414,5 @@ import AppLayout from "@layouts/AppLayout.astro";
         text-align: center;
         color: var(--color-text-helper);
         padding: 32px 16px !important;
-    }
-
-    .actions-cell {
-        display: flex;
-        gap: 6px;
-        align-items: center;
     }
 </style>

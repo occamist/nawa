@@ -1,9 +1,7 @@
 // @ts-check
 import { defineConfig } from "astro/config";
-import scope from "astro-scope";
 
 export default defineConfig({
-  integrations: [scope()],
   outDir: "../webdist/dist",
   server: {
     port: 4321,

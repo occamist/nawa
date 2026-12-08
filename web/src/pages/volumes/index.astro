@@ -202,6 +202,12 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     const tableBody = document.getElementById("volumes-tbody");
+    // Rows are created here, so they need Astro's scope attribute for the styles below to match.
+    const scopeAttr = tableBody?.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"));
+    function scopeRows(): void {
+        if (!scopeAttr) return;
+        tableBody?.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
+    }
     const countEl = document.getElementById("volume-count");
     const pager = document.getElementById("pager");
     const pagerRange = document.getElementById("pager-range");
@@ -219,6 +225,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         if (volumes.length === 0) {
             tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No volumes found.</td></tr>';
+            scopeRows();
             setPagerHidden(true);
             return;
         }
@@ -232,6 +239,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         tableBody.innerHTML = "";
         visible.forEach((v) => tableBody.appendChild(renderRow(v)));
+        scopeRows();
 
         setPagerHidden(false);
         if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${volumes.length}`;
@@ -279,6 +287,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             toast.error(err.message);
             if (tableBody) {
                 tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load volumes.</td></tr>';
+                scopeRows();
             }
             setPagerHidden(true);
         }
@@ -319,8 +328,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 </script>
 
 <style lang="scss">
-    // Rows are injected via innerHTML, so their classes can't be scoped to this component.
-    :global(.volume-name) {
+    .volume-name {
         font-weight: 500;
         color: var(--color-text);
     }
@@ -349,7 +357,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    :global(.loading-cell) {
+    .loading-cell {
         text-align: center;
         color: var(--color-text-helper);
         padding: 32px 16px !important;

@@ -2,7 +2,6 @@
 <div id="toast-container" class="toast-container"></div>
 
 <script>
-    import scope from "astro:scope";
     import { TOAST_EVENT, type ToastType } from "@libs/toast";
 
     const ICONS: Record<ToastType, string> = {
@@ -16,7 +15,9 @@
     const DURATION = 8000;
 
     const container = document.getElementById("toast-container")!;
-    const scopeAttr = `data-astro-cid-${scope}`;
+    // Astro scopes this component's styles with a data-astro-cid-* attribute.
+    // Copy it from the container so elements created here get the same styles.
+    const scopeAttr = container.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"))!;
 
     document.addEventListener(TOAST_EVENT, (e: Event) => {
         const { message, type } = (e as CustomEvent<{ message: string; type: ToastType }>).detail;
