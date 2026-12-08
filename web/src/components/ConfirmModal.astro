@@ -1,54 +1,108 @@
 ---
 ---
+
 <!-- Reusable confirmation dialog. Listens for modal:open and fires modal:confirm on acceptance. -->
 
-<div id="confirm-modal" class="modal-backdrop" style="display:none" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
-  <div class="modal">
-    <h2 class="modal__title" id="confirm-modal-title"></h2>
-    <p class="modal__body" id="confirm-modal-body"></p>
-    <div class="modal__actions">
-      <button class="btn btn--danger-solid" id="confirm-modal-confirm"></button>
-      <button class="btn btn--dark" id="confirm-modal-cancel">Cancel</button>
+<div
+    id="confirm-modal"
+    class="modal-backdrop"
+    style="display:none"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="confirm-modal-title"
+>
+    <div class="modal" id="confirm-modal-dialog">
+        <h2 class="modal__title" id="confirm-modal-title"></h2>
+        <p class="modal__body" id="confirm-modal-body"></p>
+        <dl class="modal__details" id="confirm-modal-details" hidden></dl>
+        <div class="modal__actions">
+            <button class="btn btn--danger-solid" id="confirm-modal-confirm"></button>
+            <button class="btn btn--dark" id="confirm-modal-cancel">
+                Cancel
+            </button>
+        </div>
     </div>
-  </div>
 </div>
 
 <script>
-  const modal   = document.getElementById('confirm-modal')!;
-  const bodyEl  = document.getElementById('confirm-modal-body')!;
-  const cancel  = document.getElementById('confirm-modal-cancel')!;
-  const confirm = document.getElementById('confirm-modal-confirm')!;
+    function byId(id: string): HTMLElement {
+        const el = document.getElementById(id);
+        if (!el) throw new Error(`ConfirmModal: #${id} not found`);
+        return el;
+    }
 
-  let pendingId: string | null = null;
+    const modal = byId("confirm-modal");
+    const dialog = byId("confirm-modal-dialog");
+    const titleEl = byId("confirm-modal-title");
+    const bodyEl = byId("confirm-modal-body");
+    const detailsEl = byId("confirm-modal-details");
+    const cancel = byId("confirm-modal-cancel");
+    const confirm = byId("confirm-modal-confirm");
 
-  const titleEl = document.getElementById('confirm-modal-title')!;
+    let pendingId: string | null = null;
 
-  function open(id: string, message: string, confirmLabel: string, title: string) {
-    pendingId = id;
-    bodyEl.textContent = message;
-    confirm.textContent = confirmLabel;
-    titleEl.textContent = title;
-    modal.style.display = 'flex';
-  }
+    // highlight and suffix follow the label, with highlight shown in blue.
+    type Detail = { label: string; highlight?: string; suffix?: string; values: string[] };
 
-  function close() {
-    modal.style.display = 'none';
-    pendingId = null;
-  }
+    function renderDetails(details: Detail[]) {
+        detailsEl.replaceChildren();
+        for (const { label, highlight, suffix = "", values } of details) {
+            const term = document.createElement("dt");
+            term.textContent = label;
+            if (highlight) {
+                const name = document.createElement("span");
+                name.textContent = highlight;
+                term.append(name, suffix);
+            }
+            detailsEl.append(term);
+            for (const value of values) {
+                const description = document.createElement("dd");
+                description.textContent = value;
+                detailsEl.append(description);
+            }
+        }
+        detailsEl.hidden = details.length === 0;
+        dialog.classList.toggle("modal--wide", details.length > 0);
+    }
 
-  document.addEventListener('modal:open', (e: Event) => {
-    const { id, message, confirmLabel, title } = (e as CustomEvent<{ id: string; message: string; confirmLabel: string; title: string }>).detail;
-    open(id, message, confirmLabel, title);
-  });
+    function open(id: string, message: string, confirmLabel: string, title: string, details: Detail[]) {
+        renderDetails(details);
+        pendingId = id;
+        bodyEl.textContent = message;
+        confirm.textContent = confirmLabel;
+        titleEl.textContent = title;
+        modal.style.display = "flex";
+    }
 
-  cancel.addEventListener('click', close);
-  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    function close() {
+        modal.style.display = "none";
+        pendingId = null;
+    }
 
-  confirm.addEventListener('click', () => {
-    if (!pendingId) return;
-    const id = pendingId;
-    close();
-    document.dispatchEvent(new CustomEvent('modal:confirm', { detail: { id } }));
-  });
+    document.addEventListener("modal:open", (e: Event) => {
+        const {
+            id,
+            message,
+            confirmLabel,
+            title,
+            details = [],
+        } = (e as CustomEvent<{ id: string; message: string; confirmLabel: string; title: string; details?: Detail[] }>)
+            .detail;
+        open(id, message, confirmLabel, title, details);
+    });
+
+    cancel.addEventListener("click", close);
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) close();
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") close();
+    });
+
+    confirm.addEventListener("click", () => {
+        if (!pendingId) return;
+        const id = pendingId;
+        close();
+        document.dispatchEvent(new CustomEvent("modal:confirm", { detail: { id } }));
+    });
 </script>

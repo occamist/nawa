@@ -1,0 +1,361 @@
+---
+import ConfirmModal from "@components/ConfirmModal.astro";
+import PageHeader from "@components/PageHeader.astro";
+import AppLayout from "@layouts/AppLayout.astro";
+---
+
+<AppLayout title="Volumes">
+    <main class="page">
+        <PageHeader title="Volumes" countId="volume-count" />
+
+        <div class="table-wrap">
+            <table class="volumes-table">
+                <thead>
+                    <tr>
+                        <th class="col-name" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="name">
+                                Name
+                            </button>
+                        </th>
+                        <th class="col-driver" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="driver">
+                                Driver
+                            </button>
+                        </th>
+                        <th class="col-size" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="size">
+                                Size
+                            </button>
+                        </th>
+                        <th class="col-created" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="created">
+                                Created
+                            </button>
+                        </th>
+                        <th class="col-status" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="status">
+                                Status
+                            </button>
+                        </th>
+                        <th class="col-actions">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="volumes-tbody">
+                    <tr>
+                        <td colspan="6" class="loading-cell">
+                            Loading…
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <nav id="pager" class="pager" aria-label="Pagination" hidden>
+            <span id="pager-range" class="pager__range"></span>
+            <div class="pager__controls">
+                <label for="pager-size" class="pager__label">
+                    Rows per page
+                </label>
+                <select id="pager-size" class="pager__size">
+                    <option value="25" selected>
+                        25
+                    </option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="all">All</option>
+                </select>
+                <button id="pager-prev" class="btn btn--action" type="button">
+                    Previous
+                </button>
+                <span id="pager-page" class="pager__page"></span>
+                <button id="pager-next" class="btn btn--action" type="button">
+                    Next
+                </button>
+            </div>
+        </nav>
+    </main>
+
+    <ConfirmModal />
+</AppLayout>
+
+<script>
+    import { sessionFetch } from "@stores/auth";
+    import { toast } from "@libs/toast";
+    import { RouteV1 } from "@libs/route";
+    import { escHTML, formatBytes } from "@libs/format";
+
+    type Volume = {
+        name: string;
+        driver: string;
+        created: number; // unix seconds, 0 if unknown
+        size: string; // byte count, or "N/A" if docker can't measure it
+        containers: { id: string; name: string; paths: string[] }[];
+    };
+
+    const NOT_AVAILABLE = "N/A";
+
+    // Unnamed volumes get a 64 character hex name from docker, which is shortened for display.
+    function displayName(name: string): string {
+        return /^[0-9a-f]{64}$/.test(name) ? name.slice(0, 12) : name;
+    }
+
+    // Like "Dec 8, 2026, 1:44 AM". The locale is fixed so the month and day can't be confused,
+    function formatCreated(seconds: number): string {
+        return new Date(seconds * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+    }
+
+    async function fetchVolumes(): Promise<Volume[] | undefined> {
+        const res = await sessionFetch(RouteV1.Volumes);
+        if (!res) return;
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    }
+
+    async function removeVolume(name: string): Promise<boolean> {
+        const res = await sessionFetch(`${RouteV1.Volumes}/${encodeURIComponent(name)}`, { method: "DELETE" });
+        if (!res) return false;
+        if (!res.ok) throw new Error(await res.text());
+        return true;
+    }
+
+    // ── Modal ──────────────────────────────────────────────────────────────────
+    document.addEventListener("modal:confirm", async (e: Event) => {
+        const { id: name } = (e as CustomEvent<{ id: string }>).detail;
+        try {
+            const removed = await removeVolume(name);
+            if (!removed) return;
+            toast.success(`${displayName(name)} removed successfully`);
+            await load();
+        } catch (err: any) {
+            toast.error(err.message);
+        }
+    });
+
+    // ── Render ─────────────────────────────────────────────────────────────────
+    function renderRow(v: Volume): HTMLTableRowElement {
+        const size = v.size === NOT_AVAILABLE ? NOT_AVAILABLE : formatBytes(Number(v.size));
+        const created = v.created ? formatCreated(v.created) : NOT_AVAILABLE;
+        const statusBadge = v.containers.length
+            ? '<span class="badge badge--in-use">in use</span>'
+            : '<span class="badge badge--unused">unused</span>';
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+      <td class="truncate-cell" title="${escHTML(v.name)}"><span class="volume-name">${escHTML(displayName(v.name))}</span></td>
+      <td class="truncate-cell" title="${escHTML(v.driver)}">${escHTML(v.driver)}</td>
+      <td>${size}</td>
+      <td>${created}</td>
+      <td>${statusBadge}</td>
+      <td>
+        <button class="btn btn--action btn--action-danger remove-btn" data-name="${escHTML(v.name)}">Remove</button>
+      </td>
+    `;
+        return tr;
+    }
+
+    const PAGE_SIZES = [25, 50, 100];
+    const DEFAULT_PAGE_SIZE = 25;
+    // "all" shows every row on a single page.
+    let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
+    let page = 1;
+    let volumes: Volume[] = [];
+
+    // No sort until a header is clicked, so rows keep the order the API returned.
+    type SortKey = "name" | "driver" | "size" | "created" | "status";
+    let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+
+    function compare(a: Volume, b: Volume, key: SortKey): number {
+        switch (key) {
+            case "name":
+                return a.name.localeCompare(b.name);
+            case "driver":
+                return a.driver.localeCompare(b.driver);
+            case "size":
+                return Number(a.size) - Number(b.size);
+            case "created":
+                return a.created - b.created;
+            case "status":
+                return Number(a.containers.length > 0) - Number(b.containers.length > 0);
+        }
+    }
+
+    function sortedVolumes(): Volume[] {
+        if (!sort) return volumes;
+        const { key, dir } = sort;
+        const sign = dir === "asc" ? 1 : -1;
+        // Array.prototype.sort is stable, so equal keys keep API order.
+        return [...volumes].sort((a, b) => {
+            // Unknown sizes go last in both directions.
+            if (key === "size" && (a.size === NOT_AVAILABLE || b.size === NOT_AVAILABLE)) {
+                return Number(a.size === NOT_AVAILABLE) - Number(b.size === NOT_AVAILABLE);
+            }
+            return sign * compare(a, b, key);
+        });
+    }
+
+    function renderSortHeaders(): void {
+        document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+            const current = sort;
+            const state =
+                current && current.key === btn.dataset.sort
+                    ? current.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                    : "none";
+            btn.parentElement?.setAttribute("aria-sort", state);
+        });
+    }
+
+    const tableBody = document.getElementById("volumes-tbody");
+    const countEl = document.getElementById("volume-count");
+    const pager = document.getElementById("pager");
+    const pagerRange = document.getElementById("pager-range");
+    const pagerPage = document.getElementById("pager-page");
+    const pagerPrev = document.querySelector<HTMLButtonElement>("#pager-prev");
+    const pagerNext = document.querySelector<HTMLButtonElement>("#pager-next");
+    const pagerSize = document.querySelector<HTMLSelectElement>("#pager-size");
+
+    function setPagerHidden(hidden: boolean): void {
+        if (pager) pager.hidden = hidden;
+    }
+
+    function renderPage(): void {
+        if (!tableBody) return;
+
+        if (volumes.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No volumes found.</td></tr>';
+            setPagerHidden(true);
+            return;
+        }
+
+        const sorted = sortedVolumes();
+        const size = pageSize === "all" ? volumes.length : pageSize;
+        const pageCount = Math.ceil(volumes.length / size);
+        page = Math.min(Math.max(page, 1), pageCount);
+        const start = (page - 1) * size;
+        const visible = sorted.slice(start, start + size);
+
+        tableBody.innerHTML = "";
+        visible.forEach((v) => tableBody.appendChild(renderRow(v)));
+
+        setPagerHidden(false);
+        if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${volumes.length}`;
+        if (pagerPage) pagerPage.textContent = `Page ${page} of ${pageCount}`;
+        if (pagerPrev) pagerPrev.disabled = page <= 1;
+        if (pagerNext) pagerNext.disabled = page >= pageCount;
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const key = btn.dataset.sort as SortKey;
+            sort = { key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" };
+            page = 1;
+            renderSortHeaders();
+            renderPage();
+        });
+    });
+
+    pagerSize?.addEventListener("change", () => {
+        const value = pagerSize.value;
+        const parsed = Number(value);
+        pageSize = value === "all" || !PAGE_SIZES.includes(parsed) ? "all" : parsed;
+        page = 1;
+        renderPage();
+    });
+
+    pagerPrev?.addEventListener("click", () => {
+        page--;
+        renderPage();
+    });
+    pagerNext?.addEventListener("click", () => {
+        page++;
+        renderPage();
+    });
+
+    async function load() {
+        try {
+            const fetched = await fetchVolumes();
+            if (!fetched) return;
+
+            volumes = fetched;
+            if (countEl) countEl.textContent = `${volumes.length}`;
+            renderPage();
+        } catch (err: any) {
+            toast.error(err.message);
+            if (tableBody) {
+                tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load volumes.</td></tr>';
+            }
+            setPagerHidden(true);
+        }
+    }
+
+    tableBody?.addEventListener("click", (e) => {
+        const name = (e.target as HTMLElement).closest<HTMLButtonElement>(".remove-btn")?.dataset.name;
+        const volume = volumes.find((v) => v.name === name);
+        if (!volume) return;
+
+        const count = volume.containers.length;
+        const usage =
+            count === 1
+                ? `"${displayName(volume.name)}" is used by a container, it cannot be removed until the container is removed first.`
+                : `"${displayName(volume.name)}" is used by ${count} containers, it cannot be removed until the containers are removed first.`;
+        const mounts = volume.containers.map((c) => ({
+            label: "Mounted in ",
+            highlight: c.name,
+            suffix: ` (${c.id.slice(0, 12)}) at`,
+            values: c.paths,
+        }));
+        document.dispatchEvent(
+            new CustomEvent("modal:open", {
+                detail: {
+                    id: volume.name,
+                    title: "Remove volume?",
+                    confirmLabel: "Remove",
+                    message: count
+                        ? usage
+                        : `"${displayName(volume.name)}" will be removed. This action cannot be undone.`,
+                    details: mounts,
+                },
+            }),
+        );
+    });
+
+    load();
+</script>
+
+<style lang="scss">
+    // Rows are injected via innerHTML, so their classes can't be scoped to this component.
+    :global(.volume-name) {
+        font-weight: 500;
+        color: var(--color-text);
+    }
+
+    .volumes-table {
+        table-layout: fixed;
+        min-width: 860px;
+
+        .col-name {
+            width: 35%;
+        }
+        .col-driver {
+            width: 110px;
+        }
+        .col-size {
+            width: 120px;
+        }
+        .col-created {
+            width: 200px;
+        }
+        .col-status {
+            width: 110px;
+        }
+        .col-actions {
+            width: 110px;
+        }
+    }
+
+    :global(.loading-cell) {
+        text-align: center;
+        color: var(--color-text-helper);
+        padding: 32px 16px !important;
+    }
+</style>

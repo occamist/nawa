@@ -331,6 +331,34 @@ th[aria-sort="descending"] .sort-btn::after {
         margin-bottom: var(--space-6);
     }
 
+    // optional label/value list between the message and the buttons
+    &__details {
+        font-size: 13px;
+        margin-bottom: var(--space-6);
+        overflow-wrap: anywhere;
+
+        dt {
+            color: var(--color-text-helper);
+
+            span {
+                color: var(--color-action-hover);
+            }
+        }
+
+        dd {
+            color: var(--color-text-muted);
+            font-family: monospace;
+            background: var(--color-bg-deep);
+            border-radius: var(--radius-sm);
+            padding: var(--space-1) var(--space-2);
+            margin-top: var(--space-1);
+        }
+
+        dd + dt {
+            margin-top: var(--space-3);
+        }
+    }
+
     &__actions {
         display: flex;
         justify-content: center;
