@@ -51,6 +51,11 @@ import AppLayout from "@layouts/AppLayout.astro";
                                 Size
                             </button>
                         </th>
+                        <th class="col-created" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="created">
+                                Created
+                            </button>
+                        </th>
                         <th class="col-status" aria-sort="none">
                             <button type="button" class="sort-btn" data-sort="status">
                                 Status
@@ -61,7 +66,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                 </thead>
                 <tbody id="images-tbody">
                     <tr>
-                        <td colspan="6" class="loading-cell">
+                        <td colspan="7" class="loading-cell">
                             Loading…
                         </td>
                     </tr>
@@ -97,7 +102,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-    import { formatBytes } from "@libs/format";
+    import { formatBytes, formatDate } from "@libs/format";
 
     function shortId(id: string): string {
         return id.startsWith("sha256:") ? id.slice(7, 19) : id.slice(0, 12);
@@ -121,19 +126,25 @@ import AppLayout from "@layouts/AppLayout.astro";
         return res.json();
     }
 
-    type Container = { image_id: string };
+    type Container = { id: string; names: string[]; image_id: string };
 
     function stripSha256(id: string): string {
         return id.startsWith("sha256:") ? id.slice(7) : id;
     }
 
-    async function fetchUsedImageIDs(): Promise<Set<string>> {
+    // Containers grouped by the ID of the image they were created from, running or not.
+    async function fetchContainersByImage(): Promise<Map<string, Container[]>> {
+        const byImage = new Map<string, Container[]>();
         const res = await fetch(RouteV1.Containers, {
             credentials: "include",
         });
-        if (!res.ok) return new Set();
+        if (!res.ok) return byImage;
         const containers: Container[] = await res.json();
-        return new Set(containers.map((c) => stripSha256(c.image_id)));
+        for (const c of containers) {
+            const imageID = stripSha256(c.image_id);
+            byImage.set(imageID, [...(byImage.get(imageID) ?? []), c]);
+        }
+        return byImage;
     }
 
     async function removeImage(id: string): Promise<boolean> {
@@ -167,14 +178,16 @@ import AppLayout from "@layouts/AppLayout.astro";
     type Row = { img: Image; repo: string; tag: string; inUse: boolean };
 
     let rows: Row[] = [];
+    let usedBy = new Map<string, Container[]>();
     let page = 1;
 
     // No sort until a header is clicked, so rows keep the order the API returned.
-    type SortKey = "repo" | "tag" | "id" | "size" | "status";
+    type SortKey = "repo" | "tag" | "id" | "size" | "created" | "status";
     let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
 
     function compare(a: Row, b: Row, key: SortKey): number {
         if (key === "size") return a.img.size - b.img.size;
+        if (key === "created") return a.img.created - b.img.created;
         if (key === "tag") return a.tag.localeCompare(b.tag) || a.repo.localeCompare(b.repo);
         if (key === "id") return shortId(a.img.id).localeCompare(shortId(b.img.id));
         if (key === "status") return Number(a.inUse) - Number(b.inUse);
@@ -212,10 +225,10 @@ import AppLayout from "@layouts/AppLayout.astro";
         });
     });
 
-    function toRows(images: Image[], usedIDs: Set<string>): Row[] {
+    function toRows(images: Image[]): Row[] {
         return images.flatMap((img) => {
             const tags = img.repo_tags?.length ? img.repo_tags : ["<none>:<none>"];
-            const inUse = usedIDs.has(stripSha256(img.id));
+            const inUse = usedBy.has(stripSha256(img.id));
             return tags.map((tag) => {
                 const [repo, t] = tag.includes(":") ? tag.split(":") : [tag, "latest"];
                 return { img, repo, tag: t, inUse };
@@ -239,7 +252,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (!tableBody) return;
 
         if (rows.length === 0) {
-            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No images found.</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">No images found.</td></tr>';
             setPagerHidden(true);
             return;
         }
@@ -263,6 +276,7 @@ import AppLayout from "@layouts/AppLayout.astro";
           <td class="truncate-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
           <td><span class="tag-pill">${escHtml(tag)}</span></td>
           <td>${formatBytes(img.size)}</td>
+          <td>${img.created > 0 ? formatDate(img.created) : "N/A"}</td>
           <td>${statusBadge}</td>
           <td>
             <button class="btn btn--action btn--action-danger remove-btn" data-id="${img.id}" data-label="${escHtml(label)}">Remove</button>
@@ -301,13 +315,24 @@ import AppLayout from "@layouts/AppLayout.astro";
         const id = btn.dataset.id;
         if (!id) return;
         const label = btn.dataset.label ?? id;
+        const containers = usedBy.get(stripSha256(id)) ?? [];
+        const usage =
+            containers.length === 1
+                ? `"${label}" is used by a container, it cannot be removed until the container is removed first.`
+                : `"${label}" is used by ${containers.length} containers, it cannot be removed until the containers are removed first.`;
         document.dispatchEvent(
             new CustomEvent("modal:open", {
                 detail: {
                     id,
                     title: "Remove image?",
                     confirmLabel: "Remove",
-                    message: `"${label}" will be removed. This action cannot be undone.`,
+                    message: containers.length ? usage : `"${label}" will be removed. This action cannot be undone.`,
+                    details: containers.map((c) => ({
+                        label: "Used by ",
+                        highlight: c.names[0]?.replace(/^\//, ""),
+                        suffix: ` (${shortId(c.id)})`,
+                        values: [],
+                    })),
                 },
             }),
         );
@@ -315,19 +340,20 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     async function load() {
         try {
-            const [images, usedIDs] = await Promise.all([fetchImages(), fetchUsedImageIDs()]);
+            const [images, byImage] = await Promise.all([fetchImages(), fetchContainersByImage()]);
             if (!images) return;
 
             const el = document.getElementById("image-count");
             el && (el.textContent = `${images.length}`);
 
-            rows = toRows(images, usedIDs);
+            usedBy = byImage;
+            rows = toRows(images);
             renderPage();
         } catch (err: any) {
             toast.error(err.message);
 
             if (!tableBody) return;
-            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load images.</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">Failed to load images.</td></tr>';
             setPagerHidden(true);
         }
     }
@@ -441,7 +467,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     .images-table {
         table-layout: fixed;
-        min-width: 760px;
+        min-width: 960px;
 
         .col-repo {
             width: 35%;
@@ -454,6 +480,9 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
         .col-size {
             width: 120px;
+        }
+        .col-created {
+            width: 200px;
         }
         .col-status {
             width: 110px;
