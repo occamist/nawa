@@ -25,8 +25,9 @@ type volumeContainer struct {
 type volumeSummary struct {
 	Name       string            `json:"name"`
 	Driver     string            `json:"driver"`
-	Created    int64             `json:"created"` // unix seconds, 0 if unknown
-	Size       string            `json:"size"`    // bytes, "N/A" if can't be measured
+	Mountpoint string            `json:"mountpoint"` // path on the host
+	Created    int64             `json:"created"`    // unix seconds, 0 if unknown
+	Size       string            `json:"size"`       // bytes, "N/A" if can't be measured
 	Containers []volumeContainer `json:"containers"`
 }
 
@@ -61,6 +62,7 @@ func ListVolumes(dc *client.Client) http.HandlerFunc {
 			s := volumeSummary{
 				Name:       v.Name,
 				Driver:     v.Driver,
+				Mountpoint: v.Mountpoint,
 				Size:       "N/A",
 				Containers: []volumeContainer{},
 			}

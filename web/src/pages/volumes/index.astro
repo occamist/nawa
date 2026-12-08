@@ -82,11 +82,12 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-    import { escHTML, formatBytes } from "@libs/format";
+    import { escHTML, formatBytes, formatDate } from "@libs/format";
 
     type Volume = {
         name: string;
         driver: string;
+        mountpoint: string; // path on the host
         created: number; // unix seconds, 0 if unknown
         size: string; // byte count, or "N/A" if docker can't measure it
         containers: { id: string; name: string; paths: string[] }[];
@@ -97,11 +98,6 @@ import AppLayout from "@layouts/AppLayout.astro";
     // Unnamed volumes get a 64 character hex name from docker, which is shortened for display.
     function displayName(name: string): string {
         return /^[0-9a-f]{64}$/.test(name) ? name.slice(0, 12) : name;
-    }
-
-    // Like "Dec 8, 2026, 1:44 AM". The locale is fixed so the month and day can't be confused,
-    function formatCreated(seconds: number): string {
-        return new Date(seconds * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
     }
 
     async function fetchVolumes(): Promise<Volume[] | undefined> {
@@ -134,7 +130,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     // ── Render ─────────────────────────────────────────────────────────────────
     function renderRow(v: Volume): HTMLTableRowElement {
         const size = v.size === NOT_AVAILABLE ? NOT_AVAILABLE : formatBytes(Number(v.size));
-        const created = v.created ? formatCreated(v.created) : NOT_AVAILABLE;
+        const created = v.created ? formatDate(v.created) : NOT_AVAILABLE;
         const statusBadge = v.containers.length
             ? '<span class="badge badge--in-use">in use</span>'
             : '<span class="badge badge--unused">unused</span>';
@@ -299,10 +295,10 @@ import AppLayout from "@layouts/AppLayout.astro";
                 ? `"${displayName(volume.name)}" is used by a container, it cannot be removed until the container is removed first.`
                 : `"${displayName(volume.name)}" is used by ${count} containers, it cannot be removed until the containers are removed first.`;
         const mounts = volume.containers.map((c) => ({
-            label: "Mounted in ",
+            label: "Used by ",
             highlight: c.name,
-            suffix: ` (${c.id.slice(0, 12)}) at`,
-            values: c.paths,
+            suffix: ` (${c.id.slice(0, 12)}) and mounted at`,
+            values: c.paths.map((path) => `${volume.mountpoint}:${path}`),
         }));
         document.dispatchEvent(
             new CustomEvent("modal:open", {

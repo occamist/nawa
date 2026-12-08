@@ -81,10 +81,10 @@ func newFakeVolumeClient(t *testing.T, responses map[string]string) *client.Clie
 func TestListVolumes_Summaries(t *testing.T) {
 	dc := newFakeVolumeClient(t, map[string]string{
 		"volumes": `{"Volumes":[
-			{"Name":"unmeasured","Driver":"vieux/sshfs:latest"},
-			{"Name":"data","Driver":"local","CreatedAt":"2026-01-02T03:04:05+01:00"},
-			{"Name":"empty","Driver":"local","CreatedAt":"2026-01-02T03:04:05Z"},
-			{"Name":"unavailable","Driver":"local"}
+			{"Name":"unmeasured","Driver":"vieux/sshfs:latest","Mountpoint":"/mnt/unmeasured"},
+			{"Name":"data","Driver":"local","Mountpoint":"/mnt/data","CreatedAt":"2026-01-02T03:04:05+01:00"},
+			{"Name":"empty","Driver":"local","Mountpoint":"/mnt/empty","CreatedAt":"2026-01-02T03:04:05Z"},
+			{"Name":"unavailable","Driver":"local","Mountpoint":"/mnt/unavailable"}
 		]}`,
 		"containers": `[
 			{"Id":"c1","Names":["/db"],"Mounts":[
@@ -118,15 +118,15 @@ func TestListVolumes_Summaries(t *testing.T) {
 
 	want := []volumeSummary{
 		{
-			Name: "data", Driver: "local", Created: 1767319445, Size: "2048",
+			Name: "data", Driver: "local", Mountpoint: "/mnt/data", Created: 1767319445, Size: "2048",
 			Containers: []volumeContainer{
 				{ID: "c1", Name: "db", Paths: []string{"/a", "/b"}},
 				{ID: "c2", Name: "backup", Paths: []string{"/c"}},
 			},
 		},
-		{Name: "empty", Driver: "local", Created: 1767323045, Size: "0", Containers: []volumeContainer{}},
-		{Name: "unavailable", Driver: "local", Size: "N/A", Containers: []volumeContainer{}},
-		{Name: "unmeasured", Driver: "vieux/sshfs:latest", Size: "N/A", Containers: []volumeContainer{}},
+		{Name: "empty", Driver: "local", Mountpoint: "/mnt/empty", Created: 1767323045, Size: "0", Containers: []volumeContainer{}},
+		{Name: "unavailable", Driver: "local", Mountpoint: "/mnt/unavailable", Size: "N/A", Containers: []volumeContainer{}},
+		{Name: "unmeasured", Driver: "vieux/sshfs:latest", Mountpoint: "/mnt/unmeasured", Size: "N/A", Containers: []volumeContainer{}},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
