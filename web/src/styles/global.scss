@@ -402,6 +402,11 @@ th[aria-sort="descending"] .sort-btn::after {
         color: #7b42bc;
         border: 1px solid rgba(123, 66, 188, 0.4);
     }
+    &--uptime {
+        background: rgba(46, 160, 67, 0.15);
+        color: #3fb950;
+        border: 1px solid rgba(46, 160, 67, 0.4);
+    }
     &--unused {
         background: rgba(101, 106, 118, 0.2);
         color: #656a76;

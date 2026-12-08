@@ -27,18 +27,23 @@ import AppLayout from "@layouts/AppLayout.astro";
                                 Image
                             </button>
                         </th>
+                        <th class="col-ports">Ports</th>
+                        <th class="col-created" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="created">
+                                Created
+                            </button>
+                        </th>
                         <th class="col-status" aria-sort="none">
                             <button type="button" class="sort-btn" data-sort="status">
                                 Status
                             </button>
                         </th>
-                        <th class="col-ports">Ports</th>
                         <th class="col-actions">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="containers-tbody">
                     <tr>
-                        <td colspan="6" class="loading-cell">
+                        <td colspan="7" class="loading-cell">
                             Loading…
                         </td>
                     </tr>
@@ -78,7 +83,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-    import { escHTML } from "@libs/format";
+    import { escHTML, formatDate } from "@libs/format";
     import { type Port, renderPorts } from "@libs/ports";
 
     type Container = {
@@ -157,8 +162,9 @@ import AppLayout from "@layouts/AppLayout.astro";
       <td><span class="container-id">${shortId(c.id)}</span></td>
       <td class="truncate-cell" title="${escHTML(name)}"><span class="container-name">${escHTML(name)}</span></td>
       <td class="truncate-cell" title="${escHTML(c.image)}"><span class="image-name">${escHTML(c.image)}</span></td>
-      <td><span class="badge ${stateClass(c.state)}">${escHTML(c.state)}</span></td>
       <td>${renderPorts(c.ports)}</td>
+      <td>${formatDate(c.created)}</td>
+      <td><span class="badge ${stateClass(c.state)}">${escHTML(c.state)}</span></td>
       <td class="actions-cell">
         <button
           class="btn btn--action ${isRunning ? "btn--action-stop" : "btn--action-start"} action-btn"
@@ -186,7 +192,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     let containers: Container[] = [];
 
     // No sort until a header is clicked, so rows keep the order the API returned.
-    type SortKey = "name" | "id" | "image" | "status";
+    type SortKey = "name" | "id" | "image" | "created" | "status";
     let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
 
     function compare(a: Container, b: Container, key: SortKey): number {
@@ -197,6 +203,8 @@ import AppLayout from "@layouts/AppLayout.astro";
                 return shortId(a.id).localeCompare(shortId(b.id));
             case "image":
                 return a.image.localeCompare(b.image);
+            case "created":
+                return a.created - b.created;
             case "status":
                 return a.state.localeCompare(b.state);
         }
@@ -240,7 +248,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (!tableBody) return;
 
         if (containers.length === 0) {
-            tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">No containers found.</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">No containers found.</td></tr>';
             setPagerHidden(true);
             return;
         }
@@ -300,7 +308,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         } catch (err: any) {
             toast.error(err.message);
             if (tableBody) {
-                tableBody.innerHTML = '<tr><td colspan="6" class="loading-cell">Failed to load containers.</td></tr>';
+                tableBody.innerHTML = '<tr><td colspan="7" class="loading-cell">Failed to load containers.</td></tr>';
             }
             setPagerHidden(true);
         }
@@ -371,16 +379,19 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     .containers-table {
         table-layout: fixed;
-        min-width: 1100px;
+        min-width: 1350px;
 
         .col-name {
-            width: 20%;
+            width: 16%;
         }
         .col-id {
             width: 130px;
         }
         .col-image {
-            width: 24%;
+            width: 20%;
+        }
+        .col-created {
+            width: 220px;
         }
         .col-status {
             width: 110px;
