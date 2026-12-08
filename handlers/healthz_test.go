@@ -39,7 +39,6 @@ func TestHealthz(t *testing.T) {
 			if !cmp.Equal(w.Code, tt.wantCode) {
 				t.Fatalf("want status = %d, got status = %d\n %s", tt.wantCode, w.Code, w.Body.String())
 			}
-
 		})
 	}
 }

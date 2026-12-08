@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/docker/docker/client"
+
 	"github.com/occamist/nawa/config"
 	"github.com/occamist/nawa/handlers"
 	"github.com/occamist/nawa/hoststats"
@@ -122,6 +123,7 @@ func run() error {
 			protected.HandleFunc("GET /images", handlers.ListImages(dc))
 			protected.HandleFunc("POST /images/pull", handlers.PullImage(dc))
 			protected.HandleFunc("DELETE /images/{id}", handlers.RemoveImage(dc))
+			protected.HandleFunc("GET /volumes", handlers.ListVolumes(dc))
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
 		})
 
