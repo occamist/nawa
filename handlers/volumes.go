@@ -83,7 +83,6 @@ func ListVolumes(dc *client.Client) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(summaries); err != nil {
-			slog.Error("encode volume summaries", "err", err)
 			http.Error(w, "failed to encode volume summaries: "+err.Error(), http.StatusInternalServerError)
 		}
 	}
