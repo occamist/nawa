@@ -6,7 +6,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
 <AppLayout title="Networks">
     <main class="page">
-        <PageHeader title="Networks" />
+        <PageHeader title="Networks" countId="network-count" />
 
         <div class="table-wrap">
             <table class="networks-table">
@@ -238,6 +238,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (!scopeAttr) return;
         tableBody?.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
     }
+    const countEl = document.getElementById("network-count");
     const pager = document.getElementById("pager");
     const pagerRange = document.getElementById("pager-range");
     const pagerPage = document.getElementById("pager-page");
@@ -310,6 +311,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             if (!fetched) return;
 
             networks = fetched;
+            if (countEl) countEl.textContent = `${networks.length}`;
             renderPage();
         } catch (err: any) {
             toast.error(err.message);
