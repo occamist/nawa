@@ -7,21 +7,27 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 )
 
+type networkContainer struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type networkSummary struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`     // builtin | in_use | unused
-	Driver     string `json:"driver"`     // bridge, overlay, macvlan, host, null...
-	Subnet     string `json:"subnet"`     // "" if the network has no IPAM subnet
-	Gateway    string `json:"gateway"`    // gateway of that same subnet, "" if none
-	Created    int64  `json:"created"`    // unix seconds, 0 if unknown
-	Scope      string `json:"scope"`      // local, swarm, or whatever the daemon reports
-	Internal   bool   `json:"internal"`   // no external connectivity
-	Containers int    `json:"containers"` // number of attached containers
+	ID         string             `json:"id"`
+	Name       string             `json:"name"`
+	Status     string             `json:"status"`     // builtin | in_use | unused
+	Driver     string             `json:"driver"`     // bridge, overlay, macvlan, host, null...
+	Subnet     string             `json:"subnet"`     // "" if the network has no IPAM subnet
+	Gateway    string             `json:"gateway"`    // gateway of that same subnet, "" if none
+	Created    int64              `json:"created"`    // unix seconds, 0 if unknown
+	Scope      string             `json:"scope"`      // local, swarm, or whatever the daemon reports
+	Internal   bool               `json:"internal"`   // no external connectivity
+	Containers []networkContainer `json:"containers"` // running containers attached to the network
 }
 
 func ListNetworks(dc *client.Client) http.HandlerFunc {
@@ -33,16 +39,28 @@ func ListNetworks(dc *client.Client) http.HandlerFunc {
 			return
 		}
 
+		// the network list doesn't include attached containers, so read them from the container list
+		containers, err := dc.ContainerList(r.Context(), container.ListOptions{})
+		if err != nil {
+			slog.Error("list containers", "err", err)
+			http.Error(w, "failed to list containers: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		usedBy := networkUsers(containers)
+
 		summaries := make([]networkSummary, 0, len(networks))
 		for _, n := range networks {
 			s := networkSummary{
 				ID:         n.ID,
 				Name:       n.Name,
-				Status:     networkStatus(n),
+				Status:     networkStatus(n.Name, len(usedBy[n.ID])),
 				Driver:     n.Driver,
 				Scope:      n.Scope,
 				Internal:   n.Internal,
-				Containers: len(n.Containers),
+				Containers: []networkContainer{},
+			}
+			if users, ok := usedBy[n.ID]; ok {
+				s.Containers = users
 			}
 			s.Subnet, s.Gateway = networkAddress(n)
 			if !n.Created.IsZero() {
@@ -102,11 +120,12 @@ const (
 	networkStatusUnused  = "unused"
 )
 
-func networkStatus(n network.Summary) string {
+// networkStatus reports builtin first, so bridge stays builtin even with containers attached.
+func networkStatus(name string, attached int) string {
 	switch {
-	case isBuiltinNetwork(n.Name):
+	case isBuiltinNetwork(name):
 		return networkStatusBuiltin
-	case len(n.Containers) > 0:
+	case attached > 0:
 		return networkStatusInUse
 	default:
 		return networkStatusUnused
@@ -122,4 +141,30 @@ func networkAddress(n network.Summary) (subnet, gateway string) {
 		}
 	}
 	return "", ""
+}
+
+// networkUsers maps each network ID to the running containers attached to it, sorted by name.
+func networkUsers(containers []container.Summary) map[string][]networkContainer {
+	users := make(map[string][]networkContainer)
+	for _, c := range containers {
+		if c.NetworkSettings == nil {
+			continue
+		}
+		user := networkContainer{ID: c.ID}
+		if len(c.Names) > 0 {
+			user.Name = strings.TrimPrefix(c.Names[0], "/")
+		}
+		for _, ep := range c.NetworkSettings.Networks {
+			if ep == nil || ep.NetworkID == "" {
+				continue
+			}
+			users[ep.NetworkID] = append(users[ep.NetworkID], user)
+		}
+	}
+	for _, list := range users {
+		slices.SortFunc(list, func(a, b networkContainer) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
+	return users
 }
