@@ -18,3 +18,28 @@ export function formatDate(seconds: number): string {
 export function escHTML(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/;
+
+// Parses an IPv4 address, optionally with a /prefix. Returns undefined for anything else, such as IPv6.
+function parseIPv4(value: string): number[] | undefined {
+  const match = IPV4.exec(value);
+  if (!match) return;
+  // The prefix sorts after the address, a missing one before every prefix.
+  return [...match.slice(1, 5).map(Number), match[5] === undefined ? -1 : Number(match[5])];
+}
+
+// Orders addresses and subnets numerically, so 2.0.0.0/8 comes before 172.17.0.0/16.
+// IPv4 comes before anything else, and the rest falls back to a text comparison.
+export function compareAddress(a: string, b: string): number {
+  const left = parseIPv4(a);
+  const right = parseIPv4(b);
+  if (left && right) {
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return left[i] - right[i];
+    }
+    return 0;
+  }
+  if (left || right) return left ? -1 : 1;
+  return a.localeCompare(b);
+}

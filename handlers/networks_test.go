@@ -99,7 +99,7 @@ func newFakeNetworkListClient(t *testing.T, networks, containers string) *client
 
 func TestListNetworks_Summaries(t *testing.T) {
 	dc := newFakeNetworkListClient(t, `[
-		{"Id":"id-z","Name":"zeta","Driver":"bridge","Scope":"local","Created":"2026-01-02T03:04:05Z","Internal":true,
+		{"Id":"id-z","Name":"zeta","Driver":"bridge","Scope":"local","Created":"2026-01-02T03:04:05Z",
 		 "IPAM":{"Config":[{"Subnet":"172.20.0.0/16","Gateway":"172.20.0.1"}]}},
 		{"Id":"id-b","Name":"bridge","Driver":"bridge","Scope":"local","Created":"2026-01-02T03:04:05Z",
 		 "IPAM":{"Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]}},
@@ -141,7 +141,7 @@ func TestListNetworks_Summaries(t *testing.T) {
 		{ID: "id-m", Name: "multi", Status: networkStatusUnused, Driver: "bridge", Subnet: "10.1.0.0/24", Gateway: "10.1.0.1", Scope: "local", Containers: none},
 		{ID: "id-n", Name: "none", Status: networkStatusBuiltin, Driver: "null", Scope: "local", Containers: none},
 		// containers are sorted by name
-		{ID: "id-z", Name: "zeta", Status: networkStatusInUse, Driver: "bridge", Subnet: "172.20.0.0/16", Gateway: "172.20.0.1", Created: 1767323045, Scope: "local", Internal: true, Containers: []networkContainer{{ID: "c2", Name: "api"}, {ID: "c1", Name: "db"}}},
+		{ID: "id-z", Name: "zeta", Status: networkStatusInUse, Driver: "bridge", Subnet: "172.20.0.0/16", Gateway: "172.20.0.1", Created: 1767323045, Scope: "local", Containers: []networkContainer{{ID: "c2", Name: "api"}, {ID: "c1", Name: "db"}}},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)

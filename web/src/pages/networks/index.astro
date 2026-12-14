@@ -1,0 +1,402 @@
+---
+import ConfirmModal from "@components/ConfirmModal.astro";
+import PageHeader from "@components/PageHeader.astro";
+import AppLayout from "@layouts/AppLayout.astro";
+---
+
+<AppLayout title="Networks">
+    <main class="page">
+        <PageHeader title="Networks" />
+
+        <div class="table-wrap">
+            <table class="networks-table">
+                <thead>
+                    <tr>
+                        <th class="col-name" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="name">
+                                Name
+                            </button>
+                        </th>
+                        <th class="col-driver" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="driver">
+                                Driver
+                            </button>
+                        </th>
+                        <th class="col-scope" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="scope">
+                                Scope
+                            </button>
+                        </th>
+                        <th class="col-subnet" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="subnet">
+                                Subnet
+                            </button>
+                        </th>
+                        <th class="col-gateway" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="gateway">
+                                Gateway
+                            </button>
+                        </th>
+                        <th class="col-created" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="created">
+                                Created
+                            </button>
+                        </th>
+                        <th class="col-status" aria-sort="none">
+                            <button type="button" class="sort-btn" data-sort="status">
+                                Status
+                            </button>
+                        </th>
+                        <th class="col-actions">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="networks-tbody">
+                    <tr>
+                        <td colspan="8" class="loading-cell">
+                            Loading…
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <nav id="pager" class="pager" aria-label="Pagination" hidden>
+            <span id="pager-range" class="pager__range"></span>
+            <div class="pager__controls">
+                <label for="pager-size" class="pager__label">
+                    Rows per page
+                </label>
+                <select id="pager-size" class="pager__size">
+                    <option value="25" selected>
+                        25
+                    </option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="all">All</option>
+                </select>
+                <button id="pager-prev" class="btn btn--action" type="button">
+                    Previous
+                </button>
+                <span id="pager-page" class="pager__page"></span>
+                <button id="pager-next" class="btn btn--action" type="button">
+                    Next
+                </button>
+            </div>
+        </nav>
+    </main>
+
+    <ConfirmModal />
+</AppLayout>
+
+<script>
+    import { sessionFetch } from "@stores/auth";
+    import { toast } from "@libs/toast";
+    import { RouteV1 } from "@libs/route";
+    import { compareAddress, escHTML, formatDate } from "@libs/format";
+
+    type NetworkStatus = "builtin" | "in_use" | "unused";
+
+    type Network = {
+        id: string;
+        name: string;
+        status: NetworkStatus;
+        driver: string;
+        subnet: string; // "" if the network has no subnet
+        gateway: string; // "" if the network has no gateway
+        created: number; // unix seconds, 0 if unknown
+        scope: string;
+        containers: { id: string; name: string }[]; // running containers attached to the network
+    };
+
+    // Shown for an empty value, such as the subnet of host and none or an unknown creation time.
+    const EMPTY = "—";
+
+    const STATUS_BADGES: Record<NetworkStatus, { class: string; label: string }> = {
+        builtin: { class: "badge--builtin", label: "built-in" },
+        in_use: { class: "badge--in-use", label: "in use" },
+        unused: { class: "badge--unused", label: "unused" },
+    };
+
+    // Built-in first, since those are the ones that can't be removed.
+    const STATUS_ORDER: Record<NetworkStatus, number> = { builtin: 0, in_use: 1, unused: 2 };
+
+    function shortId(id: string): string {
+        return id.slice(0, 12);
+    }
+
+    async function fetchNetworks(): Promise<Network[] | undefined> {
+        const res = await sessionFetch(RouteV1.Networks);
+        if (!res) return;
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    }
+
+    async function removeNetwork(id: string): Promise<boolean> {
+        const res = await sessionFetch(`${RouteV1.Networks}/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (!res) return false;
+        if (!res.ok) throw new Error(await res.text());
+        return true;
+    }
+
+    // ── Modal ──────────────────────────────────────────────────────────────────
+    document.addEventListener("modal:confirm", async (e: Event) => {
+        const { id } = (e as CustomEvent<{ id: string }>).detail;
+        const name = networks.find((n) => n.id === id)?.name ?? shortId(id);
+        try {
+            const removed = await removeNetwork(id);
+            if (!removed) return;
+            toast.success(`"${name}" is removed successfully`);
+            await load();
+        } catch (err: any) {
+            toast.error(err.message);
+        }
+    });
+
+    // ── Render ─────────────────────────────────────────────────────────────────
+    function renderRow(n: Network): HTMLTableRowElement {
+        const badge = STATUS_BADGES[n.status];
+        const subnet = n.subnet || EMPTY;
+        const gateway = n.gateway || EMPTY;
+        const created = n.created ? formatDate(n.created) : EMPTY;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+      <td class="truncate-cell" title="${escHTML(n.name)}"><span class="network-name">${escHTML(n.name)}</span></td>
+      <td class="truncate-cell" title="${escHTML(n.driver)}">${escHTML(n.driver)}</td>
+      <td class="truncate-cell" title="${escHTML(n.scope)}">${escHTML(n.scope)}</td>
+      <td class="truncate-cell" title="${escHTML(subnet)}">${escHTML(subnet)}</td>
+      <td class="truncate-cell" title="${escHTML(gateway)}">${escHTML(gateway)}</td>
+      <td>${created}</td>
+      <td><span class="badge ${badge.class}">${badge.label}</span></td>
+      <td>
+        <button class="btn btn--action btn--action-danger remove-btn" data-id="${escHTML(n.id)}">Remove</button>
+      </td>
+    `;
+        return tr;
+    }
+
+    const PAGE_SIZES = [25, 50, 100];
+    const DEFAULT_PAGE_SIZE = 25;
+    // "all" shows every row on a single page.
+    let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
+    let page = 1;
+    let networks: Network[] = [];
+
+    // No sort until a header is clicked, so rows keep the order the API returned.
+    type SortKey = "name" | "driver" | "scope" | "subnet" | "gateway" | "created" | "status";
+    let sort: { key: SortKey; dir: "asc" | "desc" } | null = null;
+
+    function compare(a: Network, b: Network, key: SortKey): number {
+        switch (key) {
+            case "name":
+                return a.name.localeCompare(b.name);
+            case "driver":
+                return a.driver.localeCompare(b.driver);
+            case "scope":
+                return a.scope.localeCompare(b.scope);
+            case "subnet":
+                return compareAddress(a.subnet, b.subnet);
+            case "gateway":
+                return compareAddress(a.gateway, b.gateway);
+            case "created":
+                return a.created - b.created;
+            case "status":
+                return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+        }
+    }
+
+    function sortedNetworks(): Network[] {
+        if (!sort) return networks;
+        const { key, dir } = sort;
+        const sign = dir === "asc" ? 1 : -1;
+        // Array.prototype.sort is stable, so equal keys keep API order.
+        return [...networks].sort((a, b) => {
+            // Networks without a subnet or gateway go last in both directions.
+            if (key === "subnet" || key === "gateway") {
+                if (!a[key] || !b[key]) return Number(!a[key]) - Number(!b[key]);
+            }
+            return sign * compare(a, b, key);
+        });
+    }
+
+    function renderSortHeaders(): void {
+        document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+            const current = sort;
+            const state =
+                current && current.key === btn.dataset.sort
+                    ? current.dir === "asc"
+                        ? "ascending"
+                        : "descending"
+                    : "none";
+            btn.parentElement?.setAttribute("aria-sort", state);
+        });
+    }
+
+    const tableBody = document.getElementById("networks-tbody");
+    // Rows are created here, so they need Astro's scope attribute for the styles below to match.
+    const scopeAttr = tableBody?.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"));
+    function scopeRows(): void {
+        if (!scopeAttr) return;
+        tableBody?.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
+    }
+    const pager = document.getElementById("pager");
+    const pagerRange = document.getElementById("pager-range");
+    const pagerPage = document.getElementById("pager-page");
+    const pagerPrev = document.querySelector<HTMLButtonElement>("#pager-prev");
+    const pagerNext = document.querySelector<HTMLButtonElement>("#pager-next");
+    const pagerSize = document.querySelector<HTMLSelectElement>("#pager-size");
+
+    function setPagerHidden(hidden: boolean): void {
+        if (pager) pager.hidden = hidden;
+    }
+
+    function renderPage(): void {
+        if (!tableBody) return;
+
+        if (networks.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="8" class="loading-cell">No networks found.</td></tr>';
+            scopeRows();
+            setPagerHidden(true);
+            return;
+        }
+
+        const sorted = sortedNetworks();
+        const size = pageSize === "all" ? networks.length : pageSize;
+        const pageCount = Math.ceil(networks.length / size);
+        page = Math.min(Math.max(page, 1), pageCount);
+        const start = (page - 1) * size;
+        const visible = sorted.slice(start, start + size);
+
+        tableBody.innerHTML = "";
+        visible.forEach((n) => tableBody.appendChild(renderRow(n)));
+        scopeRows();
+
+        setPagerHidden(false);
+        if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${networks.length}`;
+        if (pagerPage) pagerPage.textContent = `Page ${page} of ${pageCount}`;
+        if (pagerPrev) pagerPrev.disabled = page <= 1;
+        if (pagerNext) pagerNext.disabled = page >= pageCount;
+    }
+
+    document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const key = btn.dataset.sort as SortKey;
+            sort = { key, dir: sort?.key === key && sort.dir === "asc" ? "desc" : "asc" };
+            page = 1;
+            renderSortHeaders();
+            renderPage();
+        });
+    });
+
+    pagerSize?.addEventListener("change", () => {
+        const value = pagerSize.value;
+        const parsed = Number(value);
+        pageSize = value === "all" || !PAGE_SIZES.includes(parsed) ? "all" : parsed;
+        page = 1;
+        renderPage();
+    });
+
+    pagerPrev?.addEventListener("click", () => {
+        page--;
+        renderPage();
+    });
+    pagerNext?.addEventListener("click", () => {
+        page++;
+        renderPage();
+    });
+
+    async function load() {
+        try {
+            const fetched = await fetchNetworks();
+            if (!fetched) return;
+
+            networks = fetched;
+            renderPage();
+        } catch (err: any) {
+            toast.error(err.message);
+            if (tableBody) {
+                tableBody.innerHTML = '<tr><td colspan="8" class="loading-cell">Failed to load networks.</td></tr>';
+                scopeRows();
+            }
+            setPagerHidden(true);
+        }
+    }
+
+    tableBody?.addEventListener("click", (e) => {
+        const id = (e.target as HTMLElement).closest<HTMLButtonElement>(".remove-btn")?.dataset.id;
+        const network = networks.find((n) => n.id === id);
+        if (!network) return;
+
+        const count = network.containers.length;
+        const builtin = `"${network.name}" is a built-in network, it cannot be removed.`;
+        const usage =
+            count === 1
+                ? `"${network.name}" is used by a container, it cannot be removed until the container is stopped or removed first.`
+                : `"${network.name}" is used by ${count} containers, it cannot be removed until the containers are stopped or removed first.`;
+        document.dispatchEvent(
+            new CustomEvent("modal:open", {
+                detail: {
+                    id: network.id,
+                    title: "Remove network?",
+                    confirmLabel: "Remove",
+                    message:
+                        network.status === "builtin"
+                            ? builtin
+                            : count
+                              ? usage
+                              : `"${network.name}" will be removed. This action cannot be undone.`,
+                    details: network.containers.map((c) => ({
+                        label: "Used by ",
+                        highlight: c.name,
+                        suffix: ` (${shortId(c.id)})`,
+                        values: [],
+                    })),
+                },
+            }),
+        );
+    });
+
+    load();
+</script>
+
+<style lang="scss">
+    .network-name {
+        font-weight: 500;
+        color: var(--color-text);
+    }
+
+    .networks-table {
+        table-layout: fixed;
+        min-width: 1080px;
+
+        .col-name {
+            width: 20%;
+        }
+        .col-driver {
+            width: 100px;
+        }
+        .col-scope {
+            width: 90px;
+        }
+        .col-subnet {
+            width: 150px;
+        }
+        .col-gateway {
+            width: 130px;
+        }
+        .col-created {
+            width: 200px;
+        }
+        .col-status {
+            width: 110px;
+        }
+        .col-actions {
+            width: 110px;
+        }
+    }
+
+    .loading-cell {
+        text-align: center;
+        color: var(--color-text-helper);
+        padding: 32px 16px !important;
+    }
+</style>

@@ -77,9 +77,13 @@ import AppLayout from "@layouts/AppLayout.astro";
         <nav id="pager" class="pager" aria-label="Pagination" hidden>
             <span id="pager-range" class="pager__range"></span>
             <div class="pager__controls">
-                <label for="pager-size" class="pager__label">Rows per page</label>
+                <label for="pager-size" class="pager__label">
+                    Rows per page
+                </label>
                 <select id="pager-size" class="pager__size">
-                    <option value="25" selected>25</option>
+                    <option value="25" selected>
+                        25
+                    </option>
                     <option value="50">50</option>
                     <option value="100">100</option>
                     <option value="all">All</option>
@@ -161,7 +165,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             const label = btnEl?.dataset.label ?? shortId(id);
             const removed = await removeImage(id);
             if (!removed) return;
-            toast.success(`${label} removed successfully`);
+            toast.success(`"${label}" is removed successfully`);
             await load();
         } catch (err: any) {
             toast.error(err.message);

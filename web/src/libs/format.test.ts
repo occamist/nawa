@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes } from "./format";
+import { compareAddress, formatBytes } from "./format";
 
 const KiB = 1024;
 const MiB = 1024 ** 2;
@@ -27,5 +27,35 @@ describe("formatBytes", () => {
     { bytes: GiB, want: "1 GiB" },
   ])("picks the unit: $bytes -> $want", ({ bytes, want }) => {
     expect(formatBytes(bytes)).toBe(want);
+  });
+});
+
+describe("compareAddress", () => {
+  it.each([
+    { name: "compares octets as numbers", a: "2.0.0.0/8", b: "172.17.0.0/16", want: -1 },
+    { name: "compares the second octet", a: "172.9.0.0/16", b: "172.17.0.0/16", want: -1 },
+    { name: "compares the last octet", a: "10.0.0.2", b: "10.0.0.10", want: -1 },
+    { name: "is equal for the same subnet", a: "172.17.0.0/16", b: "172.17.0.0/16", want: 0 },
+    { name: "puts a shorter prefix first", a: "10.0.0.0/8", b: "10.0.0.0/24", want: -1 },
+    { name: "puts an address before the same address with a prefix", a: "10.0.0.0", b: "10.0.0.0/8", want: -1 },
+    { name: "puts IPv4 before IPv6", a: "fd00::/64", b: "10.0.0.0/8", want: 1 },
+    { name: "puts IPv6 after IPv4", a: "10.0.0.0/8", b: "fd00::/64", want: -1 },
+  ])("$name: $a vs $b", ({ a, b, want }) => {
+    expect(Math.sign(compareAddress(a, b))).toBe(want);
+  });
+
+  it("orders IPv6 as text", () => {
+    expect(compareAddress("fd00::/64", "fe80::/64")).toBeLessThan(0);
+  });
+
+  it("sorts a list of subnets", () => {
+    const subnets = ["172.20.0.0/16", "10.1.0.0/24", "172.9.0.0/16", "192.168.0.0/24", "10.0.0.0/8"];
+    expect([...subnets].sort(compareAddress)).toEqual([
+      "10.0.0.0/8",
+      "10.1.0.0/24",
+      "172.9.0.0/16",
+      "172.20.0.0/16",
+      "192.168.0.0/24",
+    ]);
   });
 });

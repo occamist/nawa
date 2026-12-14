@@ -120,7 +120,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         try {
             const removed = await removeVolume(name);
             if (!removed) return;
-            toast.success(`${displayName(name)} removed successfully`);
+            toast.success(`"${displayName(name)}" is removed successfully`);
             await load();
         } catch (err: any) {
             toast.error(err.message);

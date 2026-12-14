@@ -26,7 +26,6 @@ type networkSummary struct {
 	Gateway    string             `json:"gateway"`    // gateway of that same subnet, "" if none
 	Created    int64              `json:"created"`    // unix seconds, 0 if unknown
 	Scope      string             `json:"scope"`      // local, swarm, or whatever the daemon reports
-	Internal   bool               `json:"internal"`   // no external connectivity
 	Containers []networkContainer `json:"containers"` // running containers attached to the network
 }
 
@@ -56,7 +55,6 @@ func ListNetworks(dc *client.Client) http.HandlerFunc {
 				Status:     networkStatus(n.Name, len(usedBy[n.ID])),
 				Driver:     n.Driver,
 				Scope:      n.Scope,
-				Internal:   n.Internal,
 				Containers: []networkContainer{},
 			}
 			if users, ok := usedBy[n.ID]; ok {
