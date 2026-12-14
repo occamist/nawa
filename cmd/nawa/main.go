@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -125,6 +124,8 @@ func run() error {
 			protected.HandleFunc("DELETE /images/{id}", handlers.RemoveImage(dc))
 			protected.HandleFunc("GET /volumes", handlers.ListVolumes(dc))
 			protected.HandleFunc("DELETE /volumes/{name}", handlers.RemoveVolume(dc))
+			protected.HandleFunc("GET /networks", handlers.ListNetworks(dc))
+			protected.HandleFunc("DELETE /networks/{id}", handlers.RemoveNetwork(dc))
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
 		})
 
@@ -142,20 +143,25 @@ func run() error {
 		ReadHeaderTimeout: requestTimeout,
 	}
 
+	serveErr := make(chan error, 1)
 	go func() {
 		slog.Info("nawa listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server failed to listen", "err", err)
+			serveErr <- err
 		}
 	}()
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		return fmt.Errorf("server failed to listen: %v", err)
+	}
 
 	slog.Info("gracefully shutting down")
 	// detach from ctx's cancellation so shutdown gets its own timeout, not zero time
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer shutdownCancel()
-	if err := srv.Shutdown(shutdownCtx); !errors.Is(err, http.ErrServerClosed) && err != nil {
+	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("server failed to shutdown: %v", err)
 	}
 	slog.Info("graceful shutdown complete")
