@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -264,27 +263,4 @@ func TestRemoveNetwork_InvalidID(t *testing.T) {
 	if !cmp.Equal(want, w.Body.String()) {
 		t.Errorf("want body = %s, got body = %s", want, w.Body.String())
 	}
-}
-
-// newFakeNetworkClient serves an inspect response and a remove status for any network id.
-// The returned counter holds the number of remove calls that reached the daemon.
-func newFakeNetworkClient(t *testing.T, inspectStatus int, inspectBody string, removeStatus int) (*client.Client, *atomic.Int32) {
-	t.Helper()
-	var removes atomic.Int32
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{version}/networks/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(inspectStatus)
-		_, _ = io.WriteString(w, inspectBody)
-	})
-	mux.HandleFunc("DELETE /{version}/networks/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		removes.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(removeStatus)
-		if removeStatus >= http.StatusBadRequest {
-			_, _ = io.WriteString(w, `{"message":"fake daemon error"}`)
-		}
-	})
-	return dockertest.NewFakeClient(t, mux), &removes
 }

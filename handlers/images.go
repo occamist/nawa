@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/docker/docker/api/types/image"
@@ -114,9 +115,27 @@ func PullImage(dc *client.Client) http.HandlerFunc {
 	}
 }
 
+const maxImageRefLen = 512
+
+// validImageRef matches what can identify an image: an ID ("sha256:<hex>"), or "registry:5000/team/app:1.2" or "app@sha256:<hex>".
+var validImageRef = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]*$`)
+
+// isValidImageRef reports whether ref is safe to put in the Docker API path.
+func isValidImageRef(ref string) bool {
+	return len(ref) <= maxImageRefLen &&
+		validImageRef.MatchString(ref) &&
+		!strings.Contains(ref, "..") &&
+		!strings.Contains(ref, "//")
+}
+
 func RemoveImage(dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, err := dc.ImageRemove(r.Context(), r.PathValue("id"), image.RemoveOptions{
+		id := r.PathValue("id")
+		if !isValidImageRef(id) {
+			http.Error(w, "invalid image id", http.StatusBadRequest)
+			return
+		}
+		_, err := dc.ImageRemove(r.Context(), id, image.RemoveOptions{
 			Force:         false,
 			PruneChildren: true,
 		})

@@ -107,7 +107,7 @@ func Login(s *store.Store, cfg config.Config, limiter *ratelimiter.Limiter) http
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); err != nil {
-			slog.Error("logout", "err", err)
+			slog.Error("login", "err", err)
 			http.Error(w, "Server encountered an error", http.StatusInternalServerError)
 		}
 	}
