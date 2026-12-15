@@ -70,6 +70,21 @@ func RunContainer(t *testing.T, dc *client.Client, imageRef string, cmd []string
 	return resp.ID
 }
 
+const IdleImage = "busybox:latest"
+
+// RunIdleContainer starts a container from IdleImage that stays running until stopped, pulling the image if
+// it is missing. It exits on SIGTERM, so stopping it does not wait for the stop timeout. It is removed when
+// the test ends.
+func RunIdleContainer(t *testing.T, dc *client.Client) string {
+	t.Helper()
+	if _, found := LookupImage(t, dc, IdleImage); !found {
+		PullImage(t, dc, IdleImage)
+	}
+	id := RunContainer(t, dc, IdleImage, []string{"sh", "-c", "trap 'exit 0' TERM; sleep 300 & wait"})
+	t.Cleanup(RemoveContainerFunc(t, dc, id))
+	return id
+}
+
 func RemoveContainerFunc(t *testing.T, dc *client.Client, id string) func() {
 	t.Helper()
 	return func() {
@@ -92,6 +107,16 @@ func WaitContainerExit(t *testing.T, dc *client.Client, id string) {
 		}
 	case <-statusCh:
 	}
+}
+
+// IsContainerRunning reports whether the container is currently running.
+func IsContainerRunning(t *testing.T, dc *client.Client, id string) bool {
+	t.Helper()
+	info, err := dc.ContainerInspect(t.Context(), id)
+	if err != nil {
+		t.Fatalf("failed to inspect container %q: %v", id, err)
+	}
+	return info.State.Running
 }
 
 // NewClient returns a docker client connected to the host's docker daemon. It uses the environment variables to determine how to connect.

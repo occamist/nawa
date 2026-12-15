@@ -26,6 +26,7 @@ import (
 const (
 	initialPasswordFile = "initial-admin-password"
 
+	pullTimeout     = 30 * time.Minute
 	requestTimeout  = 30 * time.Second
 	shutdownTimeout = 5 * time.Second
 )
@@ -102,7 +103,6 @@ func run() error {
 	ratelimiter := ratelimiter.New(loginRateLimit)
 
 	authMW := router.AuthMiddleware(cfg)
-	timeoutMW := router.TimeoutMiddleware(requestTimeout)
 
 	root := router.New(mux)
 	root.Handle("/", frontend)
@@ -113,20 +113,25 @@ func run() error {
 		api.HandleFunc("POST /auth/logout", handlers.Logout(cfg))
 
 		api.Route("", func(protected *router.Group) {
-			protected.Use(authMW, timeoutMW)
+			protected.Use(authMW, router.TimeoutMiddleware(requestTimeout))
 			protected.HandleFunc("GET /dashboard", handlers.Dashboard(dc))
 			protected.HandleFunc("GET /containers", handlers.ListContainers(dc))
 			protected.HandleFunc("POST /containers/{id}/start", handlers.StartContainer(dc))
 			protected.HandleFunc("POST /containers/{id}/stop", handlers.StopContainer(dc))
 			protected.HandleFunc("DELETE /containers/{id}", handlers.RemoveContainer(dc))
 			protected.HandleFunc("GET /images", handlers.ListImages(dc))
-			protected.HandleFunc("POST /images/pull", handlers.PullImage(dc))
 			protected.HandleFunc("DELETE /images/{id}", handlers.RemoveImage(dc))
 			protected.HandleFunc("GET /volumes", handlers.ListVolumes(dc))
 			protected.HandleFunc("DELETE /volumes/{name}", handlers.RemoveVolume(dc))
 			protected.HandleFunc("GET /networks", handlers.ListNetworks(dc))
 			protected.HandleFunc("DELETE /networks/{id}", handlers.RemoveNetwork(dc))
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
+		})
+
+		api.Route("", func(protected *router.Group) {
+			protected.Use(authMW, router.TimeoutMiddleware(pullTimeout))
+			// good candidate in the future for frontend to be streaming endpoint with no timeout for pulls
+			protected.HandleFunc("POST /images/pull", handlers.PullImage(dc))
 		})
 
 		api.Route("", func(streaming *router.Group) {
