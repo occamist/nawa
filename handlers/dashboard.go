@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -33,108 +35,119 @@ type dashboard struct {
 	Networks   resourceCounts  `json:"networks"`
 }
 
-func stripSha256(id string) string {
-	return strings.TrimPrefix(id, "sha256:")
-}
-
 func Dashboard(dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-
-		containers, err := dc.ContainerList(ctx, container.ListOptions{All: true})
+		stats, err := collectDashboard(r.Context(), dc)
 		if err != nil {
-			slog.Error("list containers", "err", err)
-			http.Error(w, "failed to list containers: "+err.Error(), http.StatusInternalServerError)
+			slog.Error("collect dashboard", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
-		}
-		images, err := dc.ImageList(ctx, image.ListOptions{All: false})
-		if err != nil {
-			slog.Error("list images", "err", err)
-			http.Error(w, "failed to list images: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		volumes, err := dc.VolumeList(ctx, volume.ListOptions{})
-		if err != nil {
-			slog.Error("list volumes", "err", err)
-			http.Error(w, "failed to list volumes: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		networks, err := dc.NetworkList(ctx, network.ListOptions{})
-		if err != nil {
-			slog.Error("list networks", "err", err)
-			http.Error(w, "failed to list networks: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		running := 0
-		usedImageIDs := make(map[string]struct{})
-		usedVolumeNames := make(map[string]struct{})
-		usedNetworkNames := make(map[string]struct{})
-		for _, c := range containers {
-			if c.State == "running" {
-				running++
-			}
-			usedImageIDs[stripSha256(c.ImageID)] = struct{}{}
-			for _, m := range c.Mounts {
-				if m.Type == mount.TypeVolume {
-					usedVolumeNames[m.Name] = struct{}{}
-				}
-			}
-			if c.NetworkSettings != nil {
-				for name := range c.NetworkSettings.Networks {
-					usedNetworkNames[name] = struct{}{}
-				}
-			}
-		}
-
-		usedImages := 0
-		for _, img := range images {
-			if _, ok := usedImageIDs[stripSha256(img.ID)]; ok {
-				usedImages++
-			}
-		}
-
-		usedVolumes := 0
-		for _, v := range volumes.Volumes {
-			if _, ok := usedVolumeNames[v.Name]; ok {
-				usedVolumes++
-			}
-		}
-
-		usedNetworks := 0
-		for _, n := range networks {
-			if _, ok := usedNetworkNames[n.Name]; ok {
-				usedNetworks++
-			}
-		}
-
-		stats := dashboard{
-			Containers: containerCounts{
-				Total:   len(containers),
-				Running: running,
-				Stopped: len(containers) - running,
-			},
-			Images: resourceCounts{
-				Total:  len(images),
-				InUse:  usedImages,
-				Unused: len(images) - usedImages,
-			},
-			Volumes: resourceCounts{
-				Total:  len(volumes.Volumes),
-				InUse:  usedVolumes,
-				Unused: len(volumes.Volumes) - usedVolumes,
-			},
-			Networks: resourceCounts{
-				Total:  len(networks),
-				InUse:  usedNetworks,
-				Unused: len(networks) - usedNetworks,
-			},
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(stats); err != nil {
-			slog.Error("encode resource stats", "err", err)
-			http.Error(w, "failed to encode resource stats: "+err.Error(), http.StatusInternalServerError)
+			slog.Error("encode dashboard stats", "err", err)
+			http.Error(w, "failed to encode dashboard stats: "+err.Error(), http.StatusInternalServerError)
 		}
 	}
+}
+
+// collectDashboard asks the daemon for its resources and summarizes them.
+func collectDashboard(ctx context.Context, dc *client.Client) (dashboard, error) {
+	containers, err := dc.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return dashboard{}, fmt.Errorf("failed to list containers: %w", err)
+	}
+	images, err := dc.ImageList(ctx, image.ListOptions{All: false})
+	if err != nil {
+		return dashboard{}, fmt.Errorf("failed to list images: %w", err)
+	}
+	volumes, err := dc.VolumeList(ctx, volume.ListOptions{})
+	if err != nil {
+		return dashboard{}, fmt.Errorf("failed to list volumes: %w", err)
+	}
+	networks, err := dc.NetworkList(ctx, network.ListOptions{})
+	if err != nil {
+		return dashboard{}, fmt.Errorf("failed to list networks: %w", err)
+	}
+
+	return dashboard{
+		Containers: countContainers(containers),
+		Images:     countImages(images, containers),
+		Volumes:    countVolumes(volumes.Volumes, containers),
+		Networks:   countNetworks(networks, containers),
+	}, nil
+}
+
+const stateRunning = "running"
+
+func countContainers(containers []container.Summary) containerCounts {
+	running := 0
+	for _, c := range containers {
+		if c.State == stateRunning {
+			running++
+		}
+	}
+	return containerCounts{Total: len(containers), Running: running, Stopped: len(containers) - running}
+}
+
+// countImages counts an image as in use if any container, running or not, was created from it.
+func countImages(images []image.Summary, containers []container.Summary) resourceCounts {
+	stripSha256 := func(id string) string {
+		return strings.TrimPrefix(id, "sha256:")
+	}
+
+	used := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		used[stripSha256(c.ImageID)] = true
+	}
+	inUse := 0
+	for _, img := range images {
+		if used[stripSha256(img.ID)] {
+			inUse++
+		}
+	}
+	return resourceCounts{Total: len(images), InUse: inUse, Unused: len(images) - inUse}
+}
+
+// countVolumes counts a volume as in use if any container, running or not, mounts it.
+func countVolumes(volumes []*volume.Volume, containers []container.Summary) resourceCounts {
+	used := make(map[string]bool)
+	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == mount.TypeVolume {
+				used[m.Name] = true
+			}
+		}
+	}
+	inUse := 0
+	for _, v := range volumes {
+		if used[v.Name] {
+			inUse++
+		}
+	}
+	return resourceCounts{Total: len(volumes), InUse: inUse, Unused: len(volumes) - inUse}
+}
+
+// countNetworks classifies networks like the networks page does: only running containers use a network,
+// and the built-in ones are left out, since they can't be removed and are never "unused".
+func countNetworks(networks []network.Summary, containers []container.Summary) resourceCounts {
+	var running []container.Summary
+	for _, c := range containers {
+		if c.State == stateRunning {
+			running = append(running, c)
+		}
+	}
+	attached := networkUsers(running)
+
+	var inUse, unused int
+	for _, n := range networks {
+		switch networkStatus(n.Name, len(attached[n.ID])) {
+		case networkStatusInUse:
+			inUse++
+		case networkStatusUnused:
+			unused++
+		}
+	}
+	return resourceCounts{Total: inUse + unused, InUse: inUse, Unused: unused}
 }
