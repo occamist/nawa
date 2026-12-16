@@ -29,6 +29,9 @@ const (
 	pullTimeout     = 30 * time.Minute
 	requestTimeout  = 30 * time.Second
 	shutdownTimeout = 5 * time.Second
+
+	// shorter than the idle timeouts of common reverse proxies and load balancers, which are often 60s
+	keepAlive = 20 * time.Second
 )
 
 var loginRateLimit = ratelimiter.Config{
@@ -136,7 +139,7 @@ func run() error {
 
 		api.Route("", func(streaming *router.Group) {
 			streaming.Use(authMW) // no timeout middleware, connections are meant to stay open
-			streaming.HandleFunc("GET /containers/{id}/logs", handlers.StreamContainerLogs(dc))
+			streaming.HandleFunc("GET /containers/{id}/logs", handlers.StreamContainerLogs(dc, keepAlive))
 			streaming.HandleFunc("GET /host/stats", handlers.StreamHostStats(sampler))
 		})
 	})

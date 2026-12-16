@@ -8,13 +8,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
-func StreamContainerLogs(dc *client.Client) http.HandlerFunc {
+// StreamContainerLogs streams a container's logs as Server-Sent Events. A stream that stays quiet for
+// keepAliveInterval gets a keep-alive comment, so proxies with an idle timeout don't close it.
+func StreamContainerLogs(dc *client.Client, keepAliveInterval time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !validID.MatchString(id) {
@@ -94,24 +97,45 @@ func StreamContainerLogs(dc *client.Client) http.HandlerFunc {
 			_ = rc.Close()
 		}()
 
-		const TenMB = 10 * 1024 * 1024
-		scanner := bufio.NewScanner(pipeReader)
-		scanner.Buffer(make([]byte, bufio.MaxScanTokenSize), TenMB)
-		for scanner.Scan() {
+		lines := make(chan string)
+		go func() {
+			defer close(lines)
+			const TenMB = 10 * 1024 * 1024
+			scanner := bufio.NewScanner(pipeReader)
+			scanner.Buffer(make([]byte, bufio.MaxScanTokenSize), TenMB)
+			for scanner.Scan() {
+				select {
+				case lines <- strings.ReplaceAll(scanner.Text(), "\r", ""):
+				case <-ctx.Done():
+					return
+				}
+			}
+			if err := scanner.Err(); err != nil && ctx.Err() == nil {
+				slog.Error("failed to scan container logs", "id", id, "err", err)
+			}
+		}()
+
+		keepAlive := time.NewTicker(keepAliveInterval)
+		defer keepAlive.Stop()
+		for {
 			select {
 			case <-ctx.Done():
 				return
-			default:
+			case line, ok := <-lines:
+				if !ok {
+					return
+				}
+				if err := writeSSEData(w, flusher, []byte(line)); err != nil {
+					slog.Error("failed to write log line", "line", line, "err", err)
+					return
+				}
+				keepAlive.Reset(keepAliveInterval)
+			case <-keepAlive.C:
+				if err := writeSSEKeepAlive(w, flusher); err != nil {
+					slog.Error("failed to write keep-alive", "id", id, "err", err)
+					return
+				}
 			}
-
-			line := strings.ReplaceAll(scanner.Text(), "\r", "")
-			if err := writeSSEData(w, flusher, []byte(line)); err != nil {
-				slog.Error("failed to write log line", "line", line, "err", err)
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil && ctx.Err() == nil {
-			slog.Error("failed to scan container logs", "id", id, "err", err)
 		}
 	}
 }

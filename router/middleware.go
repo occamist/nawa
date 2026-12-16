@@ -26,6 +26,8 @@ func TimeoutMiddleware(timeout time.Duration) Middleware {
 }
 
 // AuthMiddleware validates the JWT cookie and rejects unauthenticated requests.
+// The request context ends when the token expires, so long-lived requests such as SSE streams
+// don't outlive the session.
 func AuthMiddleware(cfg config.Config) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +36,7 @@ func AuthMiddleware(cfg config.Config) Middleware {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			_, err = jwt.Parse([]byte(cookie.Value),
+			token, err := jwt.Parse([]byte(cookie.Value),
 				jwt.WithKey(jwa.HS256(), []byte(cfg.JWTSecret)),
 				jwt.WithValidate(true),
 			)
@@ -43,6 +45,11 @@ func AuthMiddleware(cfg config.Config) Middleware {
 				return
 			}
 
+			if exp, ok := token.Expiration(); ok {
+				ctx, cancel := context.WithDeadline(r.Context(), exp)
+				defer cancel()
+				r = r.WithContext(ctx)
+			}
 			next.ServeHTTP(w, r)
 		})
 	}

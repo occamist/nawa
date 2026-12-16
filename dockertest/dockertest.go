@@ -25,8 +25,12 @@ func RemoveImageFunc(t *testing.T, dc *client.Client, ref string) func() {
 	}
 }
 
+// PullImage pulls ref unless it is already present, which spares the registry's anonymous rate limit.
 func PullImage(t *testing.T, dc *client.Client, ref string) {
 	t.Helper()
+	if _, found := LookupImage(t, dc, ref); found {
+		return
+	}
 	rc, err := dc.ImagePull(t.Context(), ref, image.PullOptions{})
 	if err != nil {
 		t.Fatalf("failed to pull %q: %v", ref, err)
@@ -77,9 +81,7 @@ const IdleImage = "busybox:latest"
 // the test ends.
 func RunIdleContainer(t *testing.T, dc *client.Client) string {
 	t.Helper()
-	if _, found := LookupImage(t, dc, IdleImage); !found {
-		PullImage(t, dc, IdleImage)
-	}
+	PullImage(t, dc, IdleImage)
 	id := RunContainer(t, dc, IdleImage, []string{"sh", "-c", "trap 'exit 0' TERM; sleep 300 & wait"})
 	t.Cleanup(RemoveContainerFunc(t, dc, id))
 	return id

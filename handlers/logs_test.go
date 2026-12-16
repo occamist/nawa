@@ -36,12 +36,15 @@ func (r *WriteRecorderOnce) Write(p []byte) (int, error) {
 	return n, err //nolint:wrapcheck // fine for testing
 }
 
+// noKeepAlive is for tests that don't look at keep-alives, so none is ever sent.
+const noKeepAlive = time.Hour * 999
+
 func TestStreamContainerLogs_InvalidID(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/containers/bad-id/logs", nil)
 	req.SetPathValue("id", "bad id!")
 	w := httptest.NewRecorder()
 
-	handler := StreamContainerLogs(nil)
+	handler := StreamContainerLogs(nil, noKeepAlive)
 	handler(w, req)
 	if !cmp.Equal(w.Code, http.StatusBadRequest) {
 		t.Errorf("want status = %d, got status = %d\n%s", http.StatusBadRequest, w.Code, w.Body.String())
@@ -56,7 +59,7 @@ func TestStreamContainerLogs_InvalidTail(t *testing.T) {
 	req.SetPathValue("id", "deadbeef")
 	w := httptest.NewRecorder()
 
-	handler := StreamContainerLogs(nil)
+	handler := StreamContainerLogs(nil, noKeepAlive)
 	handler(w, req)
 	if !cmp.Equal(w.Code, http.StatusBadRequest) {
 		t.Errorf("want status = %d, got status = %d\n%s", http.StatusBadRequest, w.Code, w.Body.String())
@@ -74,7 +77,7 @@ func TestStreamContainerLogs_ContainerNotFound(t *testing.T) {
 	req.SetPathValue("id", "nonexistent0000")
 	w := httptest.NewRecorder()
 
-	handler := StreamContainerLogs(dc)
+	handler := StreamContainerLogs(dc, noKeepAlive)
 	handler(w, req)
 	if !cmp.Equal(w.Code, http.StatusInternalServerError) {
 		t.Errorf("want status = %d, got status = %d\n%s", http.StatusInternalServerError, w.Code, w.Body.String())
@@ -104,7 +107,7 @@ func TestStreamContainerLogs_ExitedContainer(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		handler := StreamContainerLogs(dc)
+		handler := StreamContainerLogs(dc, noKeepAlive)
 		handler(w, req)
 		close(done)
 	}()
@@ -145,7 +148,7 @@ func TestStreamContainerLogs_StreamingNotSupported(t *testing.T) {
 	req.SetPathValue("id", id)
 	w := &nonFlushingRecorder{rec: httptest.NewRecorder()}
 
-	handler := StreamContainerLogs(dc)
+	handler := StreamContainerLogs(dc, noKeepAlive)
 	handler(w, req)
 
 	if w.rec.Code != http.StatusInternalServerError {
@@ -171,7 +174,7 @@ func TestStreamContainerLogs_ClientDisconnect(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		handler := StreamContainerLogs(dc)
+		handler := StreamContainerLogs(dc, noKeepAlive)
 		handler(w, req)
 		close(done)
 	}()
@@ -191,5 +194,22 @@ func TestStreamContainerLogs_ClientDisconnect(t *testing.T) {
 
 	if !strings.Contains(w.Body.String(), "data: ") {
 		t.Errorf("want body to contain at least one SSE data event, got %q", w.Body.String())
+	}
+}
+
+func TestStreamContainerLogs_KeepAlive(t *testing.T) {
+	dc := dockertest.NewClient(t)
+	defer func() { _ = dc.Close() }()
+	id := dockertest.RunIdleContainer(t, dc) // prints nothing, so only keep-alives are sent
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/containers/"+id+"/logs", nil)
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+
+	StreamContainerLogs(dc, 20*time.Millisecond)(w, req) // returns once the context ends
+	if body := w.Body.String(); !strings.HasPrefix(body, ": keepalive\n\n") {
+		t.Errorf("want the quiet stream to start with a keep-alive, got %q", body)
 	}
 }

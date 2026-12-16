@@ -13,3 +13,12 @@ func writeSSEData(w http.ResponseWriter, f http.Flusher, payload []byte) error {
 	f.Flush()
 	return nil
 }
+
+// writeSSEKeepAlive writes a comment line. Clients ignore it, but it keeps proxies from closing an idle connection.
+func writeSSEKeepAlive(w http.ResponseWriter, f http.Flusher) error {
+	if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+		return fmt.Errorf("failed to write SSE keep-alive: %w", err)
+	}
+	f.Flush()
+	return nil
+}
