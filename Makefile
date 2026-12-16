@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-api build test
+.PHONY: dev dev-web dev-api build
 
 JWT_SECRET ?= dev
 

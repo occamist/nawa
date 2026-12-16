@@ -27,6 +27,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 
 	s := &Store{DB: db}
 	if err := s.apply(ctx); err != nil {
+		defer func() { _ = s.Close() }()
 		return nil, fmt.Errorf("apply db: %w", err)
 	}
 	return s, nil

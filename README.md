@@ -19,13 +19,19 @@ go build -o nawa ./cmd/nawa
 
 All configuration is via environment variables.
 
-| Variable         | Required | Default   | Description                        |
-|------------------|----------|-----------|------------------------------------|
-| `JWT_SECRET`     | yes      |           | Secret used to sign JWT tokens     |
-| `ADMIN_USERNAME` | no       | `admin`   | Admin username                     |
-| `ADMIN_PASSWORD` | no       | generated if unset | Admin password            |
-| `DATA_DIR`       | no       | `data`    | Directory for DB and the generated initial password |
-| `COOKIE_SECURE`  | no       | `false`   | Set to `true` behind HTTPS         |
+| Variable         | Required | Default            | Description                                                                 |
+|------------------|----------|--------------------|-----------------------------------------------------------------------------|
+| `JWT_SECRET`     | yes      |                    | Secret used to sign JWT tokens, at least 64 characters                      |
+| `HOST`           | no       | `127.0.0.1`        | Address to listen on                                                        |
+| `PORT`           | no       | `5555`             | Port to listen on                                                           |
+| `ADMIN_USERNAME` | no       | `admin`            | Admin username                                                              |
+| `ADMIN_PASSWORD` | no       | generated if unset | Admin password                                                              |
+| `DATA_DIR`       | no       | `data`             | Directory for DB and the generated initial password                         |
+| `DISK_PATH`      | no       | `/`                | Path whose disk usage is shown on the dashboard                             |
+| `COOKIE_NAME`    | no       | `nawa_token`       | Name of the session cookie                                                  |
+| `COOKIE_SECURE`  | no       | `false`            | Set to `true` when served over HTTPS, a warning is logged when it is `false`|
+
+Behind a reverse proxy, or inside a container where the proxy reaches it over the network, set `HOST=0.0.0.0` and `COOKIE_SECURE=true`.
 
 ## Getting Started
 
@@ -33,7 +39,7 @@ If you have the binary, below will run on localhost:5555. On first run, if no ad
 one will be generated and written to `data/initial-admin-password`. Password is never printed to the logs.
 
 ```sh
-JWT_SECRET=your-secret nawa
+JWT_SECRET=$(openssl rand -hex 32) nawa
 ```
 
 ## Development

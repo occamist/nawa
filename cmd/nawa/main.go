@@ -56,6 +56,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("config load failed: %v", err)
 	}
+	for _, warning := range cfg.Warnings() {
+		slog.Warn(warning)
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
