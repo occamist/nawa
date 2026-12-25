@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-api build
+.PHONY: dev dev-web dev-api build add-test-containers rm-test-containers
 
 JWT_SECRET ?= dev
 
@@ -16,3 +16,10 @@ build:
 	cd web && pnpm install && pnpm run build
 	touch webdist/dist/.gitkeep
 	go build -o nawa ./cmd/nawa
+
+COUNT ?= 20
+add-test-containers:
+	./scripts/test-containers.sh $(COUNT)
+
+rm-test-containers:
+	./scripts/test-containers.sh rm

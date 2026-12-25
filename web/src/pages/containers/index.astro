@@ -154,6 +154,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     function renderRow(c: Container): HTMLTableRowElement {
         const tr = document.createElement("tr");
         tr.dataset.id = c.id;
+        if (c.id === highlightId) tr.classList.add("row--highlight");
 
         const name = containerName(c);
         const isRunning = c.state === "running";
@@ -190,6 +191,10 @@ import AppLayout from "@layouts/AppLayout.astro";
     let pageSize: number | "all" = DEFAULT_PAGE_SIZE;
     let page = 1;
     let containers: Container[] = [];
+
+    // The container to highlight, taken from /containers?id=...
+    const highlightId = new URLSearchParams(window.location.search).get("id");
+    let jumpToHighlight = highlightId !== null;
 
     // No sort until a header is clicked, so rows keep the order the API returned.
     type SortKey = "name" | "id" | "image" | "created" | "status";
@@ -278,6 +283,19 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (pagerNext) pagerNext.disabled = page >= pageCount;
     }
 
+    // Open the page that has the highlighted row, then scroll to it.
+    function showHighlighted(): void {
+        // Use the sorted list, because it decides which page a row is on.
+        const index = sortedContainers().findIndex((c) => c.id === highlightId);
+        if (index === -1) {
+            toast.info("Container not found");
+            return;
+        }
+        if (pageSize !== "all") page = Math.floor(index / pageSize) + 1;
+        renderPage();
+        tableBody?.querySelector(".row--highlight")?.scrollIntoView({ block: "center" });
+    }
+
     document.querySelectorAll<HTMLButtonElement>(".sort-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
             const key = btn.dataset.sort as SortKey;
@@ -313,6 +331,10 @@ import AppLayout from "@layouts/AppLayout.astro";
             containers = fetched;
             if (countEl) countEl.textContent = `${containers.length}`;
             renderPage();
+            if (jumpToHighlight) {
+                jumpToHighlight = false; // jump only once, not after every Start or Stop
+                showHighlighted();
+            }
         } catch (err: any) {
             toast.error(err.message);
             if (tableBody) {
@@ -408,6 +430,10 @@ import AppLayout from "@layouts/AppLayout.astro";
         .col-actions {
             width: 250px;
         }
+    }
+
+    .row--highlight td {
+        background: rgba(16, 96, 255, 0.18); // --color-action, see-through
     }
 
     .loading-cell {

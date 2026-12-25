@@ -225,7 +225,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             const tr = document.createElement("tr");
             tr.innerHTML = `
           <td class="truncate-cell" title="${escHTML(name)}">
-            <a href="/containers" class="container-link">${escHTML(name)}</a>
+            <a href="/containers?id=${encodeURIComponent(c.id)}" class="container-link">${escHTML(name)}</a>
             <small class="container-id">${shortId(c.id)}</small>
           </td>
           <td class="truncate-cell" title="${escHTML(c.image)}"><span class="mono">${escHTML(c.image)}</span></td>
@@ -334,6 +334,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     };
 
     async function load() {
+        let containersShown = false;
         try {
             const [containersResp, dashboardResp] = await Promise.all([
                 sessionFetch(RouteV1.Containers),
@@ -342,7 +343,14 @@ import AppLayout from "@layouts/AppLayout.astro";
             if (!containersResp || !dashboardResp) return;
             connectStream();
 
+            // Show the table first, so it still appears if only the dashboard counts fail.
+            if (!containersResp.ok) throw new Error(await containersResp.text());
             const containers = await containersResp.json();
+            running = containers.filter((c: RunningContainer) => c.state === "running");
+            renderPage();
+            containersShown = true;
+
+            if (!dashboardResp.ok) throw new Error(await dashboardResp.text());
             const d: Dashboard = await dashboardResp.json();
 
             document.getElementById("stat-containers-total")!.textContent = String(d.containers.total);
@@ -360,11 +368,12 @@ import AppLayout from "@layouts/AppLayout.astro";
             document.getElementById("stat-networks-total")!.textContent = String(d.networks.total);
             document.getElementById("stat-networks-inuse")!.textContent = `${d.networks.in_use} in use`;
             document.getElementById("stat-networks-unused")!.textContent = `${d.networks.unused} unused`;
-
-            running = containers.filter((c: RunningContainer) => c.state === "running");
-            renderPage();
         } catch (err: any) {
             toast.error(err.message);
+
+            if (containersShown || !tableBody) return;
+            tableBody.innerHTML = '<tr><td colspan="4" class="loading-cell">Failed to load containers.</td></tr>';
+            setPagerHidden(true);
         }
     }
 

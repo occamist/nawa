@@ -9,5 +9,4 @@ The username key lets an attacker keep the only admin account locked out indefin
 
 ## Frontend
 
-- `dashboard.astro`: No 401 check on images fetch; container links all go to `/containers`
 - `containers/logs.astro`: Execution continues after redirect when `!id`; no SSE reconnection; unbounded DOM growth
