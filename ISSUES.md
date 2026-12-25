@@ -10,10 +10,6 @@ It keys on RemoteAddr. Behind a reverse proxy every user shares one IP key, so 5
 Allow is checked before bcrypt, but failures are recorded afterwards. A burst of parallel requests all passes the check, so the limit can be exceeded.
 The username key lets an attacker keep the only admin account locked out indefinitely, at 5 requests per 15 minutes from a single IP.
 
-### Medium
-
-- Docker errors all become HTTP 500. Not-found, conflict (removing an in-use volume, network or image) and bad input are indistinguishable. images_test.go:172 even asserts a 500 for a missing image. Map errdefs.IsNotFound to 404 and errdefs.IsConflict to 409.
-
 ### Low and nits
 
 - After a failed Encode, the code calls http.Error, which produces a “superfluous WriteHeader” warning. The same happens in stats.go:42 when an error arrives mid-SSE-stream. Log and return instead.

@@ -78,7 +78,7 @@ func PullImage(dc *client.Client) http.HandlerFunc {
 
 		rc, err := dc.ImagePull(r.Context(), ref, image.PullOptions{})
 		if err != nil {
-			http.Error(w, "failed to pull image: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to pull image: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		defer func() {
@@ -140,7 +140,7 @@ func RemoveImage(dc *client.Client) http.HandlerFunc {
 			PruneChildren: true,
 		})
 		if err != nil {
-			http.Error(w, "failed to remove image: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to remove image: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

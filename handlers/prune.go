@@ -99,7 +99,7 @@ func Prune(dc *client.Client) http.HandlerFunc {
 		resp, err := pruneResources(r.Context(), dc, req)
 		if err != nil {
 			slog.Error("prune resources", "err", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), cstatusToCode(err))
 			return
 		}
 

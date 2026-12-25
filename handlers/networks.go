@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
@@ -88,7 +89,7 @@ func RemoveNetwork(dc *client.Client) http.HandlerFunc {
 		n, err := dc.NetworkInspect(r.Context(), id, network.InspectOptions{})
 		if err != nil {
 			slog.Error("inspect network", "id", id, "err", err)
-			http.Error(w, "failed to inspect network: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to inspect network: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		if isBuiltinNetwork(n.Name) {
@@ -98,7 +99,13 @@ func RemoveNetwork(dc *client.Client) http.HandlerFunc {
 
 		if err := dc.NetworkRemove(r.Context(), n.ID); err != nil {
 			slog.Error("remove network", "id", id, "err", err)
-			http.Error(w, "failed to remove network: "+err.Error(), http.StatusInternalServerError)
+			code := cstatusToCode(err)
+			// Docker answers 403 for a network that still has containers, but 409 for an in-use volume or container.
+			// Use 409 here too, so "in use" looks the same to the client. Other refusals aren't conflicts.
+			if cerrdefs.IsPermissionDenied(err) && len(n.Containers) > 0 {
+				code = http.StatusConflict
+			}
+			http.Error(w, "failed to remove network: "+err.Error(), code)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

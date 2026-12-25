@@ -114,7 +114,7 @@ func RemoveVolume(dc *client.Client) http.HandlerFunc {
 		// not forced, docker refuses to remove a volume a container still references
 		if err := dc.VolumeRemove(r.Context(), name, false); err != nil {
 			slog.Error("remove volume", "name", name, "err", err)
-			http.Error(w, "failed to remove volume: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to remove volume: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

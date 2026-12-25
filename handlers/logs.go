@@ -48,7 +48,7 @@ func StreamContainerLogs(dc *client.Client, keepAliveInterval time.Duration) htt
 		})
 		if err != nil {
 			slog.Error("stream container logs", "id", id, "err", err)
-			http.Error(w, "failed to stream logs: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to stream logs: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		defer func() {
@@ -70,7 +70,7 @@ func StreamContainerLogs(dc *client.Client, keepAliveInterval time.Duration) htt
 		info, err := dc.ContainerInspect(r.Context(), id)
 		if err != nil {
 			slog.Error("inspect container", "id", id, "err", err)
-			http.Error(w, "failed to inspect container: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to inspect container: "+err.Error(), cstatusToCode(err))
 			return
 		}
 

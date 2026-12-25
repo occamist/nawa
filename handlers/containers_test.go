@@ -137,8 +137,8 @@ func TestContainerHandlers_NotFound(t *testing.T) {
 	}
 	for name, tt := range handlers {
 		w := recordContainerRequest(t, tt.h, tt.method, "nawa-does-not-exist")
-		if !cmp.Equal(http.StatusInternalServerError, w.Code) {
-			t.Errorf("%s: want status = %d, got status = %d\n %s", name, http.StatusInternalServerError, w.Code, w.Body.String())
+		if !cmp.Equal(http.StatusNotFound, w.Code) {
+			t.Errorf("%s: want status = %d, got status = %d\n %s", name, http.StatusNotFound, w.Code, w.Body.String())
 		}
 	}
 }

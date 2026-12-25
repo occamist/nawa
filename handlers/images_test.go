@@ -129,8 +129,8 @@ func TestPullImage_NonExistentImage(t *testing.T) {
 
 	handler := PullImage(dc)
 	handler(w, req)
-	if !cmp.Equal(http.StatusInternalServerError, w.Code) {
-		t.Errorf("want status = %d, got status = %d\n %s", http.StatusInternalServerError, w.Code, w.Body.String())
+	if !cmp.Equal(http.StatusNotFound, w.Code) {
+		t.Errorf("want status = %d, got status = %d\n %s", http.StatusNotFound, w.Code, w.Body.String())
 	}
 
 	want := "failed to pull image: Error response from daemon: pull access denied for thisdoesnotexist99999, repository does not exist or may require 'docker login'"
@@ -179,8 +179,8 @@ func TestRemoveImage_NotFound(t *testing.T) {
 
 	handler := RemoveImage(dc)
 	handler(w, req)
-	if !cmp.Equal(http.StatusInternalServerError, w.Code) {
-		t.Errorf("want status = %d, got status = %d\n %s", http.StatusInternalServerError, w.Code, w.Body.String())
+	if !cmp.Equal(http.StatusNotFound, w.Code) {
+		t.Errorf("want status = %d, got status = %d\n %s", http.StatusNotFound, w.Code, w.Body.String())
 	}
 	want := "failed to remove image: Error response from daemon: No such image: sha256:000000000000\n"
 	if !cmp.Equal(want, w.Body.String()) {

@@ -79,8 +79,8 @@ func TestStreamContainerLogs_ContainerNotFound(t *testing.T) {
 
 	handler := StreamContainerLogs(dc, noKeepAlive)
 	handler(w, req)
-	if !cmp.Equal(w.Code, http.StatusInternalServerError) {
-		t.Errorf("want status = %d, got status = %d\n%s", http.StatusInternalServerError, w.Code, w.Body.String())
+	if !cmp.Equal(w.Code, http.StatusNotFound) {
+		t.Errorf("want status = %d, got status = %d\n%s", http.StatusNotFound, w.Code, w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "failed to stream logs:") {
 		t.Errorf("want body to contain %q, got %q", "failed to stream logs:", w.Body.String())

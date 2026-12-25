@@ -80,7 +80,7 @@ func StartContainer(dc *client.Client) http.HandlerFunc {
 		}
 		if err := dc.ContainerStart(r.Context(), id, container.StartOptions{}); err != nil {
 			slog.Error("start container", "id", id, "err", err)
-			http.Error(w, "failed to start container: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to start container: "+err.Error(), cstatusToCode(err))
 			return
 		}
 
@@ -102,7 +102,7 @@ func StopContainer(dc *client.Client) http.HandlerFunc {
 		timeout := 10
 		if err := dc.ContainerStop(r.Context(), id, container.StopOptions{Timeout: &timeout}); err != nil {
 			slog.Error("stop container", "id", id, "err", err)
-			http.Error(w, "failed to stop container: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to stop container: "+err.Error(), cstatusToCode(err))
 			return
 		}
 
@@ -124,7 +124,7 @@ func RemoveContainer(dc *client.Client) http.HandlerFunc {
 		err := dc.ContainerRemove(r.Context(), id, container.RemoveOptions{Force: true})
 		if err != nil {
 			slog.Error("remove container", "id", id, "err", err)
-			http.Error(w, "failed to remove container: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to remove container: "+err.Error(), cstatusToCode(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
