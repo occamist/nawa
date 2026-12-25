@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -14,6 +16,8 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
+
+	"github.com/occamist/nawa/store"
 )
 
 type volumeContainer struct {
@@ -31,7 +35,25 @@ type volumeSummary struct {
 	Containers []volumeContainer `json:"containers"`
 }
 
+const (
+	// keeps sizes reasonably current without docker walking the volumes on every listing
+	volumeSizeTTL = time.Minute
+	// stops a hung measurement from blocking all later refreshes, while leaving slow walks time to finish
+	volumeSizeTimeout = 5 * time.Minute
+)
+
+// ListVolumes lists volumes. Their sizes are cached, so they can be out of date or not yet known.
 func ListVolumes(dc *client.Client) http.HandlerFunc {
+	cache := store.NewSizeCache(volumeSizeTTL, volumeSizeTimeout, func(ctx context.Context) (map[string]int64, error) {
+		usage, err := dc.DiskUsage(ctx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})
+		if err != nil {
+			return nil, fmt.Errorf("volume disk usage: %w", err)
+		}
+		return volumeSizes(usage.Volumes), nil
+	})
+	// measure at startup, without waiting per request
+	cache.Sizes(context.Background())
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
@@ -47,15 +69,9 @@ func ListVolumes(dc *client.Client) http.HandlerFunc {
 			http.Error(w, "failed to list containers: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		usage, err := dc.DiskUsage(ctx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})
-		if err != nil {
-			slog.Error("get volume sizes", "err", err)
-			http.Error(w, "failed to get volume sizes: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
 
 		usedBy := volumeUsers(containers)
-		sizes := volumeSizes(usage.Volumes)
+		sizes := cache.Sizes(ctx)
 
 		summaries := make([]volumeSummary, 0, len(volumes.Volumes))
 		for _, v := range volumes.Volumes {

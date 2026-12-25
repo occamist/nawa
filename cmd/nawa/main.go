@@ -30,6 +30,9 @@ const (
 	requestTimeout  = 30 * time.Second
 	shutdownTimeout = 5 * time.Second
 
+	// how long a connection waits for its next request, longer than proxies usually keep one, often 60s
+	idleTimeout = 2 * time.Minute
+
 	// shorter than the idle timeouts of common reverse proxies and load balancers, which are often 60s
 	keepAlive = 20 * time.Second
 )
@@ -149,9 +152,10 @@ func run() error {
 
 	addr := net.JoinHostPort(cfg.Host, cfg.Port)
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
-		ReadHeaderTimeout: requestTimeout,
+		Addr:        addr,
+		Handler:     mux,
+		ReadTimeout: requestTimeout,
+		IdleTimeout: idleTimeout,
 	}
 
 	serveErr := make(chan error, 1)

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
@@ -14,6 +15,43 @@ import (
 
 	"github.com/occamist/nawa/dockertest"
 )
+
+func listVolumes(t *testing.T, handler http.HandlerFunc) []volumeSummary {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/volumes", nil)
+	w := httptest.NewRecorder()
+
+	handler(w, req)
+	if !cmp.Equal(http.StatusOK, w.Code) {
+		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
+	}
+
+	var volumes []volumeSummary
+	if err := json.NewDecoder(w.Body).Decode(&volumes); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	return volumes
+}
+
+// listMeasuredVolume lists volumes until the named one has a size, which is measured in the background.
+func listMeasuredVolume(t *testing.T, handler http.HandlerFunc, name string) volumeSummary {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		volumes := listVolumes(t, handler)
+		i := slices.IndexFunc(volumes, func(v volumeSummary) bool { return v.Name == name })
+		if i == -1 {
+			t.Fatalf("%q not found in volume list", name)
+		}
+		if volumes[i].Size != "N/A" {
+			return volumes[i]
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%q was not measured in time", name)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 func TestListVolumes(t *testing.T) {
 	dc := dockertest.NewClient(t)
@@ -30,27 +68,8 @@ func TestListVolumes(t *testing.T) {
 		}
 	}()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/volumes", nil)
-	w := httptest.NewRecorder()
-
 	handler := ListVolumes(dc)
-	handler(w, req)
-	if !cmp.Equal(http.StatusOK, w.Code) {
-		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
-	}
-
-	var volumes []volumeSummary
-	if err := json.NewDecoder(w.Body).Decode(&volumes); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-
-	i := slices.IndexFunc(volumes, func(v volumeSummary) bool {
-		return v.Name == created.Name
-	})
-	if i == -1 {
-		t.Fatalf("%q not found in volume list", created.Name)
-	}
-	got := volumes[i]
+	got := listMeasuredVolume(t, handler, created.Name)
 	if got.Created == 0 {
 		t.Errorf("want created to be set, got 0")
 	}
@@ -102,19 +121,9 @@ func TestListVolumes_Summaries(t *testing.T) {
 	})
 	defer func() { _ = dc.Close() }()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/volumes", nil)
-	w := httptest.NewRecorder()
-
 	handler := ListVolumes(dc)
-	handler(w, req)
-	if !cmp.Equal(http.StatusOK, w.Code) {
-		t.Fatalf("want status = %d, got status = %d\n %s", http.StatusOK, w.Code, w.Body.String())
-	}
-
-	var got []volumeSummary
-	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
+	listMeasuredVolume(t, handler, "data") // wait for the sizes to be cached
+	got := listVolumes(t, handler)
 
 	want := []volumeSummary{
 		{

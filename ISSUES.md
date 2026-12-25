@@ -9,13 +9,10 @@
 It keys on RemoteAddr. Behind a reverse proxy every user shares one IP key, so 5 failures from anyone lock everyone out. There is no trusted-proxy handling.
 Allow is checked before bcrypt, but failures are recorded afterwards. A burst of parallel requests all passes the check, so the limit can be exceeded.
 The username key lets an attacker keep the only admin account locked out indefinitely, at 5 requests per 15 minutes from a single IP.
-- Auth and critical paths are untested. Login, Logout, AuthMiddleware, the router and the store have no tests. handlers coverage is 64%, and router, store and cmd are at 0%.
 
 ### Medium
 
 - Docker errors all become HTTP 500. Not-found, conflict (removing an in-use volume, network or image) and bad input are indistinguishable. images_test.go:172 even asserts a 500 for a missing image. Map errdefs.IsNotFound to 404 and errdefs.IsConflict to 409.
-- http.Server has only ReadHeaderTimeout. Add IdleTimeout, and a body read timeout through http.ResponseController or ReadTimeout on non-streaming routes.
-- Volume listing is slow. ListVolumes calls DiskUsage on every request (volumes.go:50), which walks every volume and can take many seconds. It runs sequentially, under the 30-second timeout.
 
 ### Low and nits
 
