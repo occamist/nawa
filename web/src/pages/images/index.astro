@@ -137,12 +137,12 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     // Containers grouped by the ID of the image they were created from, running or not.
-    async function fetchContainersByImage(): Promise<Map<string, Container[]>> {
+    async function fetchContainersByImage(): Promise<Map<string, Container[]> | undefined> {
         const byImage = new Map<string, Container[]>();
-        const res = await fetch(RouteV1.Containers, {
-            credentials: "include",
-        });
-        if (!res.ok) return byImage;
+        const res = await sessionFetch(RouteV1.Containers);
+        if (!res) return;
+        // Without the containers we would show every image as unused, so fail instead.
+        if (!res.ok) throw new Error(await res.text());
         const containers: Container[] = await res.json();
         for (const c of containers) {
             const imageID = stripSha256(c.image_id);
@@ -345,7 +345,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     async function load() {
         try {
             const [images, byImage] = await Promise.all([fetchImages(), fetchContainersByImage()]);
-            if (!images) return;
+            if (!images || !byImage) return;
 
             const el = document.getElementById("image-count");
             el && (el.textContent = `${images.length}`);
