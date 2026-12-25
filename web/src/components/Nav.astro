@@ -22,9 +22,15 @@
 </nav>
 
 <script>
+    import { toast } from "@libs/toast";
     import { logout } from "@stores/auth";
     document.getElementById("logout-btn")?.addEventListener("click", async () => {
-        await logout();
+        try {
+            await logout();
+        } catch {
+            toast.error("sign out failed, please try again");
+            return;
+        }
         window.location.href = "/";
     });
 </script>
