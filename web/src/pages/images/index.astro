@@ -106,7 +106,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { sessionFetch } from "@stores/auth";
     import { toast } from "@libs/toast";
     import { RouteV1 } from "@libs/route";
-    import { formatBytes, formatDate } from "@libs/format";
+    import { formatBytes, formatDate, splitRepoTag } from "@libs/format";
 
     function shortId(id: string): string {
         return id.startsWith("sha256:") ? id.slice(7, 19) : id.slice(0, 12);
@@ -234,7 +234,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             const tags = img.repo_tags?.length ? img.repo_tags : ["<none>:<none>"];
             const inUse = usedBy.has(stripSha256(img.id));
             return tags.map((tag) => {
-                const [repo, t] = tag.includes(":") ? tag.split(":") : [tag, "latest"];
+                const [repo, t] = splitRepoTag(tag);
                 return { img, repo, tag: t, inUse };
             });
         });

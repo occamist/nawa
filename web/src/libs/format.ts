@@ -43,3 +43,11 @@ export function compareAddress(a: string, b: string): number {
   if (left || right) return left ? -1 : 1;
   return a.localeCompare(b);
 }
+
+// Split at the last colon, because a registry port adds another one:
+// "localhost:5000/nginx:latest" -> ["localhost:5000/nginx", "latest"]
+export function splitRepoTag(repoTag: string): [repo: string, tag: string] {
+  const i = repoTag.lastIndexOf(":");
+  if (i === -1) return [repoTag, "latest"];
+  return [repoTag.slice(0, i), repoTag.slice(i + 1)];
+}

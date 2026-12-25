@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareAddress, formatBytes } from "./format";
+import { compareAddress, formatBytes, splitRepoTag } from "./format";
 
 const KiB = 1024;
 const MiB = 1024 ** 2;
@@ -57,5 +57,17 @@ describe("compareAddress", () => {
       "172.20.0.0/16",
       "192.168.0.0/24",
     ]);
+  });
+});
+
+describe("splitRepoTag", () => {
+  it.each([
+    { input: "nginx:1.27", want: ["nginx", "1.27"] },
+    { input: "nginx", want: ["nginx", "latest"] },
+    { input: "localhost:5000/nginx:latest", want: ["localhost:5000/nginx", "latest"] },
+    { input: "localhost:5000/app:<none>", want: ["localhost:5000/app", "<none>"] },
+    { input: "<none>:<none>", want: ["<none>", "<none>"] },
+  ])("splits $input", ({ input, want }) => {
+    expect(splitRepoTag(input)).toEqual(want);
   });
 });
