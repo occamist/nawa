@@ -46,7 +46,6 @@ func Dashboard(dc *client.Client) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(stats); err != nil {
-			slog.Error("encode dashboard stats", "err", err)
 			http.Error(w, "failed to encode dashboard stats: "+err.Error(), http.StatusInternalServerError)
 		}
 	}

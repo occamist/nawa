@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -23,6 +24,7 @@ func ListImages(dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		images, err := dc.ImageList(r.Context(), image.ListOptions{All: false})
 		if err != nil {
+			slog.Error("list images", "err", err)
 			http.Error(w, "failed to list images: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -78,6 +80,7 @@ func PullImage(dc *client.Client) http.HandlerFunc {
 
 		rc, err := dc.ImagePull(r.Context(), ref, image.PullOptions{})
 		if err != nil {
+			slog.Error("pull image", "image", ref, "err", err)
 			http.Error(w, "failed to pull image: "+err.Error(), cstatusToCode(err))
 			return
 		}
@@ -98,11 +101,13 @@ func PullImage(dc *client.Client) http.HandlerFunc {
 			}
 
 			if err != nil {
+				slog.Error("decode pull image stream", "image", ref, "err", err)
 				http.Error(w, "failed to decode the pull image stream", http.StatusInternalServerError)
 				return
 			}
 
 			if resp.Error != "" {
+				slog.Error("pull image", "image", ref, "err", resp.Error)
 				http.Error(w, "failed to pull image: "+resp.Error, http.StatusInternalServerError)
 				return
 			}
@@ -140,6 +145,7 @@ func RemoveImage(dc *client.Client) http.HandlerFunc {
 			PruneChildren: true,
 		})
 		if err != nil {
+			slog.Error("remove image", "id", id, "err", err)
 			http.Error(w, "failed to remove image: "+err.Error(), cstatusToCode(err))
 			return
 		}

@@ -83,6 +83,16 @@ func (s *Sampler) Run(ctx context.Context) {
 			stats.NetSentRate, stats.NetRecvRate, err = s.netStats(ctx)
 		}
 		s.latest.Store(&snapshot{stats: stats, err: err})
+
+		// The only pause in this loop is the sleep inside Collect. An error can return before that sleep,
+		// so without this wait a persistent failure would retry nonstop and keep a CPU core busy.
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(s.interval):
+			}
+		}
 	}
 }
 

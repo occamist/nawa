@@ -10,12 +10,6 @@ It keys on RemoteAddr. Behind a reverse proxy every user shares one IP key, so 5
 Allow is checked before bcrypt, but failures are recorded afterwards. A burst of parallel requests all passes the check, so the limit can be exceeded.
 The username key lets an attacker keep the only admin account locked out indefinitely, at 5 requests per 15 minutes from a single IP.
 
-### Low and nits
-
-- Success responses are JSON but errors are text/plain, and only some handlers log errors (images.go doesn’t). Pick one error format.
-- There are no security headers (CSP, nosniff, frame-ancestors). SameSite=Strict already mitigates most CSRF and clickjacking, so this is hardening only.
-- The sampler loop could spin if Collect fails instantly while subscribers are connected.
-
 ## Frontend
 
 ### `web/src/stores/auth.ts`
