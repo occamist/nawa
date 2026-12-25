@@ -12,7 +12,6 @@ The username key lets an attacker keep the only admin account locked out indefin
 
 ### Low and nits
 
-- After a failed Encode, the code calls http.Error, which produces a “superfluous WriteHeader” warning. The same happens in stats.go:42 when an error arrives mid-SSE-stream. Log and return instead.
 - Success responses are JSON but errors are text/plain, and only some handlers log errors (images.go doesn’t). Pick one error format.
 - There are no security headers (CSP, nosniff, frame-ancestors). SameSite=Strict already mitigates most CSRF and clickjacking, so this is hardening only.
 - The sampler loop could spin if Collect fails instantly while subscribers are connected.

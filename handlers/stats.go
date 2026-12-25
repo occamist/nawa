@@ -32,6 +32,7 @@ func StreamHostStats(sampler *hoststats.Sampler) http.HandlerFunc {
 		ticker := time.NewTicker(tickerInterval)
 		defer ticker.Stop()
 
+		started := false // once data is sent, the HTTP status can't change
 		for {
 			stats, err := sampler.Peek()
 			switch {
@@ -39,7 +40,9 @@ func StreamHostStats(sampler *hoststats.Sampler) http.HandlerFunc {
 				// first sample isn't in yet; wait for the next tick.
 			case err != nil:
 				slog.Error("collect system stats", "err", err)
-				http.Error(w, "failed to collect system stats: "+err.Error(), http.StatusInternalServerError)
+				if !started {
+					http.Error(w, "failed to collect system stats: "+err.Error(), http.StatusInternalServerError)
+				}
 				return
 			default:
 				payload, err := json.Marshal(stats)
@@ -51,6 +54,7 @@ func StreamHostStats(sampler *hoststats.Sampler) http.HandlerFunc {
 					slog.Error("failed to write stats", "stats", string(payload), "err", err)
 					return
 				}
+				started = true
 			}
 
 			select {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,5 +94,63 @@ func TestStreamSystemStats_StreamingNotSupported(t *testing.T) {
 
 	if w.rec.Code != http.StatusInternalServerError {
 		t.Errorf("want status = %d, got status = %d\n%s", http.StatusInternalServerError, w.rec.Code, w.rec.Body.String())
+	}
+}
+
+// collectFailingRecorder makes stats collection fail once the first event is flushed.
+type collectFailingRecorder struct {
+	*httptest.ResponseRecorder
+	t *testing.T
+}
+
+func (w collectFailingRecorder) Flush() {
+	w.t.Setenv("HOST_PROC", w.t.TempDir()) // an empty /proc makes collecting fail
+}
+
+func TestStreamSystemStats_FailureMidStream(t *testing.T) {
+	sampler := hoststats.NewSampler("/", 5*time.Millisecond)
+	go sampler.Run(t.Context())
+
+	handler := StreamHostStats(sampler)
+	// if collecting never fails, the timeout ends the handler and the log check below fails
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/stats/stream", nil)
+	w := collectFailingRecorder{ResponseRecorder: httptest.NewRecorder(), t: t}
+	handler(w, req)
+
+	if ctx.Err() != nil {
+		t.Fatal("handler did not return after collecting failed")
+	}
+	if body := w.Body.String(); !strings.HasPrefix(body, "data: ") || strings.Contains(body, "failed to collect") {
+		t.Errorf("want only SSE data events, got %q", body)
+	}
+}
+
+func TestStreamSystemStats_FailureBeforeData(t *testing.T) {
+	t.Setenv("HOST_PROC", t.TempDir())
+	sampler := hoststats.NewSampler("/", 5*time.Millisecond)
+	go sampler.Run(t.Context())
+	sampler.Acquire()
+	defer sampler.Release()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := sampler.Peek(); err != nil && !errors.Is(err, hoststats.ErrNotReady) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("sampler did not fail in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	handler := StreamHostStats(sampler)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/stats/stream", nil)
+	w := httptest.NewRecorder()
+	handler(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("want status = %d, got status = %d\n %s", http.StatusInternalServerError, w.Code, w.Body.String())
 	}
 }
