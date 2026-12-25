@@ -133,3 +133,53 @@ func TestSampler_RunExitsOnContextCancelWhileIdle(t *testing.T) {
 		t.Fatal("Run did not exit while idle after context cancellation")
 	}
 }
+
+func TestSampler_DropsStateWhenIdle(t *testing.T) {
+	s := NewSampler("/", 10*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+
+	s.Acquire()
+	waitForSnapshot(t, s, 2*time.Second)
+	s.Release()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := s.Peek(); errors.Is(err, ErrNotReady) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("want the old snapshot cleared once there are no subscribers")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Only Run can safely use prevNet, so wait for Run to stop before reading it.
+	cancel()
+	<-done
+	if s.prevNet != nil {
+		t.Errorf("want network baseline cleared while idle, got %+v", *s.prevNet)
+	}
+}
+
+func TestSampler_NetworkRatesUseElapsedTime(t *testing.T) {
+	s := NewSampler("/", time.Second)
+	// Pretend the counters were zero one hour ago. The rate should be the current total divided by one hour.
+	s.prevNet = &netCounter{at: time.Now().Add(-time.Hour)}
+
+	sent, recv, err := s.netStats(t.Context())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	const hour = 3600.0
+	wantSent := float64(s.prevNet.sent) / hour
+	wantRecv := float64(s.prevNet.recv) / hour
+	if sent > wantSent || sent < wantSent*0.99 || recv > wantRecv || recv < wantRecv*0.99 {
+		t.Errorf("want rates averaged over the elapsed hour (sent≈%f recv≈%f), got sent=%f recv=%f", wantSent, wantRecv, sent, recv)
+	}
+}

@@ -15,9 +15,10 @@ type snapshot struct {
 	err   error
 }
 
-// netCounter is the last cumulative byte counters Run observed, used to turn them into a bytes/sec rate between successive samples.
+// netCounter holds the last network byte totals and the time they were read. We use two of these to get bytes per second.
 type netCounter struct {
 	sent, recv uint64
+	at         time.Time
 }
 
 // Sampler runs one shared background sampling loop for all subscribers, so N concurrent SSE connections cost one sys read cycle, not N.
@@ -66,12 +67,22 @@ func (s *Sampler) Peek() (Stats, error) {
 func (s *Sampler) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		if s.subscriberCount.Load() == 0 {
+			// Nobody is watching, so forget the old data. It will be out of date when someone comes back.
+			// We do this here, not in Release, because only this goroutine can safely use prevNet.
+			s.prevNet = nil
+			s.latest.Store(nil)
 			select {
 			case <-ctx.Done():
 				return
 			case <-s.wake:
 			}
 			continue
+		}
+
+		// We need a starting value, or the first rate will be zero. So read the counters before Collect waits.
+		// We ignore errors here. The netStats call after Collect will report them.
+		if s.prevNet == nil {
+			_, _, _ = s.netStats(ctx)
 		}
 
 		stats, err := Collect(ctx, s.diskPath, s.interval) // blocks ~interval
@@ -97,7 +108,7 @@ func (s *Sampler) Run(ctx context.Context) {
 }
 
 // netStats reports bytes/sec sent and received since the previous call, based on cumulative counters.
-// Elapsed time is approximated as s.interval, since Collect already blocks for ~interval per call.
+// If prevNet is empty, it only saves the counters and returns zero.
 func (s *Sampler) netStats(ctx context.Context) (sentRate, recvRate float64, err error) {
 	counters, err := net.IOCountersWithContext(ctx, false)
 	if err != nil {
@@ -114,10 +125,11 @@ func (s *Sampler) netStats(ctx context.Context) (sentRate, recvRate float64, err
 		return float64(cur-prev) / elapsedSeconds
 	}
 
-	current := &netCounter{sent: counters[0].BytesSent, recv: counters[0].BytesRecv}
+	current := &netCounter{sent: counters[0].BytesSent, recv: counters[0].BytesRecv, at: time.Now()}
 	if prev := s.prevNet; prev != nil {
-		sentRate = rateSince(current.sent, prev.sent, s.interval.Seconds())
-		recvRate = rateSince(current.recv, prev.recv, s.interval.Seconds())
+		elapsed := current.at.Sub(prev.at).Seconds()
+		sentRate = rateSince(current.sent, prev.sent, elapsed)
+		recvRate = rateSince(current.recv, prev.recv, elapsed)
 	}
 	s.prevNet = current
 	return sentRate, recvRate, nil

@@ -2,9 +2,6 @@
 
 ## Backend
 
-### Higher priority
-
-- Host stats show a spike after an idle period. Sampler.netStats (hoststats/sampler.go:91-113) keeps prevNet while the sampler is idle. After 10 minutes with no subscribers, the next sample divides 10 minutes of bytes by s.interval (1 second), so the rate is wildly wrong. Reset prevNet when the subscriber count drops to 0. It would also be better to measure real elapsed time than to assume interval. A related problem is that latest is never cleared, so a new subscriber first receives the old snapshot from before the idle period.
 - Login rate limiting has gaps (handlers/auth.go:49-51):
 It keys on RemoteAddr. Behind a reverse proxy every user shares one IP key, so 5 failures from anyone lock everyone out. There is no trusted-proxy handling.
 Allow is checked before bcrypt, but failures are recorded afterwards. A burst of parallel requests all passes the check, so the limit can be exceeded.
