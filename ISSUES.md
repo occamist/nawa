@@ -8,5 +8,3 @@ Allow is checked before bcrypt, but failures are recorded afterwards. A burst of
 The username key lets an attacker keep the only admin account locked out indefinitely, at 5 requests per 15 minutes from a single IP.
 
 ## Frontend
-
-- `containers/logs.astro`: Execution continues after redirect when `!id`; no SSE reconnection; unbounded DOM growth

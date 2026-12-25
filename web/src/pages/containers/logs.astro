@@ -5,15 +5,23 @@ import AppLayout from "@layouts/AppLayout.astro";
 <AppLayout title="Logs">
     <main class="page">
         <div class="page__header">
-            <a href="/containers" class="back-link">← Containers</a>
+            <a href="/containers" class="back-link">
+                ← Containers
+            </a>
             <h1 id="logs-heading">Logs</h1>
-            <span id="status-badge" class="stream-status stream-status--connecting">Connecting…</span>
+            <span id="status-badge" class="stream-status stream-status--connecting">
+                Connecting…
+            </span>
             <div class="header-right">
-                <label for="tail-select" class="tail-label">Lines</label>
+                <label for="tail-select" class="tail-label">
+                    Lines
+                </label>
                 <select id="tail-select" class="tail-select">
                     <option value="25">25</option>
                     <option value="50">50</option>
-                    <option value="100" selected>100</option>
+                    <option value="100" selected>
+                        100
+                    </option>
                     <option value="200">200</option>
                     <option value="500">500</option>
                     <option value="all">All</option>
@@ -24,7 +32,9 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         <div class="log-viewer-wrap">
             <div class="log-viewer" id="log-viewer" aria-live="polite" aria-label="Container log output"></div>
-            <button id="scroll-btn" class="scroll-btn" style="display:none">↓ Jump to bottom</button>
+            <button id="scroll-btn" class="scroll-btn" style="display:none">
+                ↓ Jump to bottom
+            </button>
         </div>
     </main>
 </AppLayout>
@@ -63,6 +73,10 @@ import AppLayout from "@layouts/AppLayout.astro";
     // UI (dropdowns, scroll, buttons) remains responsive even for 50k+ line logs.
     let queue: string[] = [];
     let flushing = false;
+
+    // Only the newest lines are in DOM, so the page does not slow down over time. No limit when the user picks "All".
+    const MAX_LINES = 10_000;
+    let lineLimit = MAX_LINES;
 
     const ANSI_RE = /\x1b\[[0-9;]*m/g;
     const TS_RE = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s*/;
@@ -150,6 +164,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             fragment.appendChild(row);
         }
         viewer.appendChild(fragment);
+        while (viewer.childElementCount > lineLimit) viewer.firstElementChild!.remove();
         lineCount.textContent = `${lineNum} line${lineNum === 1 ? "" : "s"}`;
         if (autoScroll) viewer.scrollTop = viewer.scrollHeight;
 
@@ -164,6 +179,8 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     function appendLine(raw: string) {
         queue.push(raw);
+        // The queue can pile up in a background tab. Count dropped lines so line numbers stay correct.
+        if (queue.length > lineLimit) lineNum += queue.splice(0, queue.length - lineLimit).length;
         // Only kick off the flush loop if it isn't already running.
         if (!flushing) {
             flushing = true;
@@ -188,6 +205,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     });
 
     async function connectStream() {
+        // Without an id there is nothing to stream. The page is already redirecting.
+        if (!id) return;
         es?.close();
         setStatus("Connecting…", "connecting");
 
@@ -195,6 +214,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (!probe) return;
 
         const tail = tailSelect.value;
+        lineLimit = tail === "all" ? Infinity : MAX_LINES;
         es = new EventSource(`${RouteV1.Containers}/${id}/logs?tail=${tail}`, { withCredentials: true });
 
         es.onopen = () => setStatus("Live", "live");
