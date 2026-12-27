@@ -1,13 +1,18 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/occamist/nawa/secrets"
 )
 
 type Config struct {
 	JWTSecret     string `env:"JWT_SECRET,required,notEmpty"`
+	EncryptionKey string `env:"ENCRYPTION_KEY,required,notEmpty"` // encrypts stack env values only
 	CookieSecure  bool   `env:"COOKIE_SECURE" envDefault:"false"`
 	AdminUsername string `env:"ADMIN_USERNAME" envDefault:"admin"`
 	AdminPassword string `env:"ADMIN_PASSWORD"`
@@ -36,10 +41,18 @@ func Load() (Config, error) {
 // the shortest JWT_SECRET accepted outside dev mode, the length of `openssl rand -hex 32`.
 const minJWTSecretLen = 64
 
-// validate rejects a JWT secret that is too short to sign tokens safely.
+// validate rejects a JWT secret that is too short to sign tokens safely, and an encryption key
+// that is unusable or shared with the JWT secret.
 func (c Config) validate() error {
 	if !c.Dev && len(c.JWTSecret) < minJWTSecretLen {
 		return fmt.Errorf(`JWT_SECRET must be at least %d characters, generate one with: "openssl rand -hex 32"`, minJWTSecretLen)
+	}
+	if _, err := secrets.New(c.EncryptionKey); err != nil {
+		return fmt.Errorf(`ENCRYPTION_KEY is invalid, generate one with "openssl rand -hex 32": %w`, err)
+	}
+	// ignoring case, as the same hex digits in another case are the same key
+	if strings.EqualFold(c.EncryptionKey, c.JWTSecret) {
+		return errors.New("ENCRYPTION_KEY must not be the same as JWT_SECRET")
 	}
 	return nil
 }

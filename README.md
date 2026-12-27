@@ -22,6 +22,7 @@ All configuration is via environment variables.
 | Variable         | Required | Default            | Description                                                                 |
 |------------------|----------|--------------------|-----------------------------------------------------------------------------|
 | `JWT_SECRET`     | yes      |                    | Secret used to sign JWT tokens, at least 64 characters                      |
+| `ENCRYPTION_KEY` | yes      |                    | Encrypts the env values only, 64 hex characters |
 | `HOST`           | no       | `127.0.0.1`        | Address to listen on                                                        |
 | `PORT`           | no       | `5555`             | Port to listen on                                                           |
 | `ADMIN_USERNAME` | no       | `admin`            | Admin username                                                              |
@@ -39,8 +40,11 @@ If you have the binary, below will run on localhost:5555. On first run, if no ad
 one will be generated and written to `data/initial-admin-password`. Password is never printed to the logs.
 
 ```sh
-JWT_SECRET=$(openssl rand -hex 32) nawa
+openssl rand -hex 32 # run once, and keep the output as your ENCRYPTION_KEY
+JWT_SECRET=$(openssl rand -hex 32) ENCRYPTION_KEY=paste-your-key-here nawa
 ```
+
+Use the same `ENCRYPTION_KEY` on every run and **MUST** back it up. Stored env values can't be read with any other key.
 
 ## Development
 

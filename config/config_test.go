@@ -6,12 +6,18 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/occamist/nawa/secrets"
 )
 
 // genTestSecret returns a JWT secret that is n characters long.
 func genTestSecret(n int) string { return strings.Repeat("s", n) }
 
+// testEncryptionKey is a valid ENCRYPTION_KEY, unlike any genTestSecret.
+var testEncryptionKey = strings.Repeat("ab", secrets.KeyLen)
+
 func TestLoad(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 	t.Setenv("JWT_SECRET", genTestSecret(minJWTSecretLen))
 
 	cfg, err := Load()
@@ -27,6 +33,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestLoad_Host(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 	t.Setenv("JWT_SECRET", genTestSecret(minJWTSecretLen))
 
 	tests := map[string]string{
@@ -49,6 +56,7 @@ func TestLoad_Host(t *testing.T) {
 }
 
 func TestLoad_JWTSecretLength(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 	tests := []struct {
 		name    string
 		secret  string
@@ -78,6 +86,7 @@ func TestLoad_JWTSecretLength(t *testing.T) {
 }
 
 func TestLoad_MissingJWTSecret(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", testEncryptionKey)
 	t.Setenv("NAWA_DEV", "true") // the secret is required even in dev mode
 
 	t.Run("empty", func(t *testing.T) {
@@ -95,6 +104,40 @@ func TestLoad_MissingJWTSecret(t *testing.T) {
 			t.Error("Load() without JWT_SECRET: want an error, got nil")
 		}
 	})
+}
+
+func TestLoad_EncryptionKey(t *testing.T) {
+	jwtSecret := strings.Repeat("cd", secrets.KeyLen)
+	t.Setenv("JWT_SECRET", jwtSecret)
+
+	tests := []struct {
+		name    string
+		key     string
+		dev     string
+		wantErr string // part of the error, empty for none
+	}{
+		{"valid", testEncryptionKey, "", ""},
+		{"empty", "", "", "ENCRYPTION_KEY"},
+		{"too short", testEncryptionKey[2:], "", "openssl rand -hex 32"},
+		{"not hex", genTestSecret(2 * secrets.KeyLen), "", "openssl rand -hex 32"},
+		{"too short in dev mode", "dev", "true", "openssl rand -hex 32"},
+		{"same as JWT_SECRET", jwtSecret, "", "JWT_SECRET"},
+		{"same as JWT_SECRET in another case", strings.ToUpper(jwtSecret), "", "JWT_SECRET"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("ENCRYPTION_KEY", tt.key)
+			t.Setenv("NAWA_DEV", tt.dev)
+
+			_, err := Load()
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Fatalf("Load() error = %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Fatalf("want an error mentioning %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
 }
 
 func TestWarnings(t *testing.T) {
