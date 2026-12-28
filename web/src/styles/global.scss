@@ -272,19 +272,27 @@ th[aria-sort="descending"] .sort-btn::after {
 // ── Prune button ─────────────────────────────────────────────────────────────────
 .prune-btn {
     margin-left: auto;
-    align-self: center;
-    min-width: 110px;
+    min-width: 136px; // so that it doesn't change size while pruning
+    height: 36px;
     justify-content: center;
-    padding: 7px 16px;
-    background: rgba(115, 30, 37, 0.15);
-    color: #e57373;
-    border-color: rgba(229, 115, 115, 0.35);
-    font-size: 13px;
+    padding: 0 18px;
+    color: #fff;
+    background: #c0303c;
+    border-color: #c0303c;
     white-space: nowrap;
-    &:hover {
-        background: rgba(115, 30, 37, 0.28);
-        border-color: rgba(229, 115, 115, 0.6);
-        color: #ef9a9a;
+
+    &:hover:not(:disabled) {
+        background: #d8404d;
+        border-color: #d8404d;
+        box-shadow: 0 0 16px rgba(216, 64, 77, 0.45);
+    }
+    &:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 2px;
+    }
+    &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
     }
 }
 
@@ -439,6 +447,26 @@ th[aria-sort="descending"] .sort-btn::after {
     }
 }
 
+// ── Back link ────────────────────────────────────────────────────────────────────
+// The arrow in front of a page title.
+.back-link {
+    margin-left: calc(-1 * var(--space-2));
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-md);
+    font-size: 26px;
+    line-height: 1.19;
+    color: var(--color-text);
+
+    &:hover {
+        background: var(--color-surface);
+        color: var(--color-text);
+        text-decoration: none;
+    }
+    &:focus-visible {
+        outline: 2px solid var(--color-action);
+    }
+}
+
 // ── Page layout ──────────────────────────────────────────────────────────────────
 .page {
     max-width: 1600px;
@@ -448,7 +476,7 @@ th[aria-sort="descending"] .sort-btn::after {
     &__header {
         margin-bottom: var(--space-5);
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: var(--space-4);
 
         h1 {

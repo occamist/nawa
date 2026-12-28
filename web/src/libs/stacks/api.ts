@@ -1,0 +1,71 @@
+import { RouteV1 } from "@libs/route";
+import { sessionFetch } from "@stores/auth";
+
+export type StackSummary = {
+  name: string;
+  version: string; // changes when the YAML does, not the env
+};
+
+export type SavedStack = {
+  version: string;
+  content_hash: string; // send it back to update the stack
+  missing_variables: string[];
+};
+
+export type Stack = {
+  version: string;
+  content_hash: string;
+  compose_file_text: string;
+  env_file_text: string;
+  missing_variables: string[] | null; // null if the YAML or env no longer parses
+};
+
+export type NewStack = {
+  name: string;
+  compose_file_text: string;
+  env_file_text: string;
+};
+
+export type StackChange = {
+  compose_file_text: string;
+  env_file_text: string;
+  content_hash: string; // of the stack that was loaded
+};
+
+// Every call resolves to undefined, or false, once the session has ended, as sessionFetch is then
+// redirecting. A response that isn't ok is thrown with the server's message, or else its status.
+async function send(url: string, init?: RequestInit): Promise<Response | undefined> {
+  const res = await sessionFetch(url, init);
+  if (res && !res.ok) throw new Error((await res.text()).trim() || `request failed with status ${res.status}`);
+  return res;
+}
+
+function withJSON(method: "POST" | "PUT", body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+const stackURL = (name: string) => `${RouteV1.Stacks}/${encodeURIComponent(name)}`;
+
+export async function listStacks(): Promise<StackSummary[] | undefined> {
+  const res = await send(RouteV1.Stacks);
+  return res?.json();
+}
+
+export async function readStack(name: string): Promise<Stack | undefined> {
+  const res = await send(stackURL(name));
+  return res?.json();
+}
+
+export async function createStack(stack: NewStack): Promise<SavedStack | undefined> {
+  const res = await send(RouteV1.Stacks, withJSON("POST", stack));
+  return res?.json();
+}
+
+export async function updateStack(name: string, change: StackChange): Promise<SavedStack | undefined> {
+  const res = await send(stackURL(name), withJSON("PUT", change));
+  return res?.json();
+}
+
+export async function deleteStack(name: string): Promise<boolean> {
+  return (await send(stackURL(name), { method: "DELETE" })) !== undefined;
+}

@@ -5,9 +5,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 <AppLayout title="Logs">
     <main class="page">
         <div class="page__header">
-            <a href="/containers" class="back-link">
-                ← Containers
-            </a>
+            <a href="/containers" class="back-link" aria-label="Back to containers" title="Back to containers">←</a>
             <h1 id="logs-heading">Logs</h1>
             <span id="status-badge" class="stream-status stream-status--connecting">
                 Connecting…
@@ -370,16 +368,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         &--success {
             color: #20d5da;
             background: rgba(20, 198, 203, 0.12);
-        }
-    }
-
-    .back-link {
-        font-size: 13px;
-        color: var(--color-text-helper);
-        text-decoration: none;
-        &:hover {
-            color: var(--color-text);
-            text-decoration: none;
         }
     }
 

@@ -6,7 +6,15 @@ import AppLayout from "@layouts/AppLayout.astro";
 
 <AppLayout title="Containers">
     <main class="page">
-        <PageHeader title="Containers" countId="container-count" />
+        <PageHeader title="Containers" countId="container-count">
+            <a href="/containers/compose" class="btn compose-btn">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 1.5 14.5 5 8 8.5 1.5 5Z" />
+                    <path d="M1.5 8 8 11.5 14.5 8M1.5 11 8 14.5 14.5 11" />
+                </svg>
+                Compose
+            </a>
+        </PageHeader>
 
         <div class="table-wrap">
             <table id="containers-table" class="containers-table">
@@ -429,6 +437,31 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
         .col-actions {
             width: 250px;
+        }
+    }
+
+    .compose-btn {
+        margin-left: auto;
+        height: 36px;
+        padding: 0 18px;
+        color: #fff;
+        background: var(--color-action);
+        border-color: var(--color-action);
+        transition:
+            background 0.15s,
+            border-color 0.15s,
+            box-shadow 0.15s;
+
+        &:hover {
+            color: #fff;
+            text-decoration: none;
+            background: var(--color-action-hover);
+            border-color: var(--color-action-hover);
+            box-shadow: 0 0 16px rgba(43, 137, 255, 0.45);
+        }
+        &:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
         }
     }
 

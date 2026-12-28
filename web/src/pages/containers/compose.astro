@@ -1,0 +1,275 @@
+---
+import PageHeader from "@components/PageHeader.astro";
+import AppLayout from "@layouts/AppLayout.astro";
+---
+
+<AppLayout title="Compose">
+    <main class="page">
+        <PageHeader title="Compose" countId="stack-count">
+            <a slot="before" href="/containers" class="back-link" aria-label="Back to containers" title="Back to containers">←</a>
+        </PageHeader>
+
+        <div class="compose">
+            <nav class="panel" aria-label="Stacks">
+                <div class="panel__header">Stacks</div>
+                <ul id="stack-list" class="stack-list">
+                    <li class="stack-list__message">Loading…</li>
+                </ul>
+            </nav>
+
+            <section class="panel stack-view" aria-live="polite">
+                <p id="stack-status" class="stack-view__status">Select a stack to see its compose file.</p>
+                <div id="stack-detail" class="stack-view__detail" hidden>
+                    <div class="panel__header stack-view__header">
+                        <h2 id="stack-name" class="stack-view__name"></h2>
+                        <span class="stack-view__file">compose.yaml</span>
+                    </div>
+                    <pre class="stack-view__code" tabindex="0"><code id="stack-compose"></code></pre>
+                </div>
+            </section>
+        </div>
+    </main>
+</AppLayout>
+
+<script>
+    import { listStacks, readStack, type StackSummary } from "@libs/stacks/api";
+    import { validateStackName } from "@libs/stacks/validation";
+    import { toast } from "@libs/toast";
+
+    // The open stack, taken from /containers/compose?stack=...
+    const selected = new URLSearchParams(window.location.search).get("stack");
+
+    const list = document.getElementById("stack-list")!;
+    const countEl = document.getElementById("stack-count")!;
+    const status = document.getElementById("stack-status")!;
+    const detail = document.getElementById("stack-detail")!;
+
+    // List items are created here, so they need Astro's scope attribute for the styles below to match.
+    const scopeAttr = list.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"))!;
+    function scopeList(): void {
+        list.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
+    }
+
+    function showListMessage(message: string): void {
+        list.innerHTML = `<li class="stack-list__message"></li>`;
+        list.firstElementChild!.textContent = message;
+        scopeList();
+    }
+
+    function renderItem(stack: StackSummary): HTMLLIElement {
+        const li = document.createElement("li");
+        li.innerHTML = `<a class="stack-link"><span class="stack-link__name"></span><span class="stack-link__version"></span></a>`;
+
+        const link = li.querySelector("a")!;
+        link.href = `/containers/compose?stack=${encodeURIComponent(stack.name)}`;
+        link.title = stack.name;
+        if (stack.name === selected) link.setAttribute("aria-current", "page");
+        li.querySelector(".stack-link__name")!.textContent = stack.name;
+        li.querySelector(".stack-link__version")!.textContent = stack.version.slice(0, 7);
+        return li;
+    }
+
+    async function loadList(): Promise<void> {
+        try {
+            const stacks = await listStacks();
+            if (!stacks) return;
+
+            countEl.textContent = `${stacks.length}`;
+            if (stacks.length === 0) {
+                showListMessage("No stacks yet.");
+                return;
+            }
+            list.replaceChildren(...stacks.map(renderItem));
+            scopeList();
+        } catch (err: any) {
+            toast.error(err.message);
+            showListMessage("Failed to load stacks.");
+        }
+    }
+
+    async function loadStack(name: string): Promise<void> {
+        // shown in place, as the toasts may not be listening this early
+        const check = validateStackName(name);
+        if (!check.valid) {
+            status.textContent = check.error;
+            return;
+        }
+        status.textContent = "Loading…";
+        try {
+            const stack = await readStack(name);
+            if (!stack) return;
+
+            document.getElementById("stack-name")!.textContent = name;
+            document.getElementById("stack-compose")!.textContent = stack.compose_file_text;
+            status.hidden = true;
+            detail.hidden = false;
+        } catch (err: any) {
+            toast.error(err.message);
+            status.textContent = "Failed to load the stack.";
+        }
+    }
+
+    loadList();
+    if (selected !== null) loadStack(selected);
+</script>
+
+<style lang="scss">
+    .compose {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr);
+        // a fixed height, so that the panels scroll and not the page
+        grid-template-rows: minmax(0, 1fr);
+        gap: var(--space-4);
+        height: calc(100vh - 220px);
+        min-height: 360px;
+    }
+
+    .panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-card);
+        overflow: hidden;
+
+        &__header {
+            display: flex;
+            align-items: center;
+            min-height: 44px;
+            padding: 0 var(--space-4);
+            background: var(--color-bg-deep);
+            border-bottom: 1px solid var(--color-border);
+            color: var(--color-text-helper);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            text-transform: uppercase;
+        }
+    }
+
+    .stack-list {
+        list-style: none;
+        padding: var(--space-2);
+        overflow-y: auto;
+
+        &__message {
+            padding: var(--space-4) var(--space-2);
+            text-align: center;
+            font-size: 13px;
+            color: var(--color-text-helper);
+        }
+    }
+
+    .stack-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        padding: var(--space-2) var(--space-3);
+        border-left: 2px solid transparent;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        color: var(--color-text-muted);
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--color-text);
+            text-decoration: none;
+        }
+        &:focus-visible {
+            outline: 2px solid var(--color-action);
+            outline-offset: -2px;
+        }
+        &[aria-current="page"] {
+            background: rgba(16, 96, 255, 0.14);
+            border-left-color: var(--color-action);
+            color: var(--color-text);
+        }
+
+        &__name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 500;
+        }
+
+        &__version {
+            flex-shrink: 0;
+            font-family: monospace;
+            font-size: 11px;
+            color: var(--color-text-helper);
+        }
+    }
+
+    .stack-view {
+        &__status {
+            margin: auto;
+            padding: var(--space-6);
+            font-size: 14px;
+            color: var(--color-text-helper);
+            overflow-wrap: anywhere;
+            &[hidden] {
+                display: none;
+            }
+        }
+
+        &__detail {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            min-height: 0;
+            &[hidden] {
+                display: none;
+            }
+        }
+
+        &__header {
+            justify-content: space-between;
+            gap: var(--space-3);
+        }
+
+        &__name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 14px;
+            letter-spacing: normal;
+            text-transform: none;
+            color: var(--color-text);
+        }
+
+        &__file {
+            font-family: monospace;
+            font-weight: 400;
+            letter-spacing: normal;
+            text-transform: none;
+        }
+
+        &__code {
+            flex: 1;
+            overflow: auto;
+            padding: var(--space-4);
+            background: var(--color-bg-deep);
+            color: var(--color-text-muted);
+            font-family: monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            tab-size: 2;
+        }
+    }
+
+    @media (max-width: 800px) {
+        .compose {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto;
+            height: auto;
+        }
+        .stack-list {
+            max-height: 40vh;
+        }
+        .stack-view {
+            height: 70vh;
+        }
+    }
+</style>

@@ -7,4 +7,5 @@ export enum RouteV1 {
   Volumes = "/api/v1/volumes",
   Networks = "/api/v1/networks",
   HostPrune = "/api/v1/host/prune",
+  Stacks = "/api/v1/stacks",
 }
