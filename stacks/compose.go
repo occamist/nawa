@@ -43,17 +43,16 @@ func removeEnvLinks(dir string) error {
 	return nil
 }
 
-// composeCommand makes a docker compose command for the stack in dir. It sends the env through memory
-// and does not write the env to the disk. After the command stops, call cleanup. cleanup removes the
-// env links. Thus, run only one command at a time in each folder.
-func composeCommand(ctx context.Context, dir, name string, env EnvValues, args ...string) (cmd *exec.Cmd, cleanup func(), err error) {
+// composeCommand makes a docker compose command for the stack, to run in its folder. It sends the env
+// through memory and does not write the env to the disk. After the command stops, call cleanup.
+// Commands for one stack can run at the same time. The last one to stop removes the env links.
+func (c *Catalog) composeCommand(ctx context.Context, name string, env EnvValues, args ...string) (cmd *exec.Cmd, cleanup func(), err error) {
+	dir := filepath.Join(c.dir, name)
 	files := make([]*os.File, 0, 3)
-	cleanupFiles := func() {
+	closeFiles := func() {
 		for _, f := range files {
 			_ = f.Close()
 		}
-		// left behind, they would stop compose from being run by hand. One that stays is used again
-		_ = removeEnvLinks(dir)
 	}
 
 	// in double quotes compose undoes these, so that any value is read back as it was
@@ -63,20 +62,38 @@ func composeCommand(ctx context.Context, dir, name string, env EnvValues, args .
 	for _, values := range []map[string]string{env.Resolved, env.Stack, env.Global} {
 		fd, err := unix.MemfdCreate("nawa-env", unix.MFD_CLOEXEC)
 		if err != nil {
-			cleanupFiles()
+			closeFiles()
 			return nil, nil, fmt.Errorf("failed to create memfd for stack(%q): %w", name, err)
 		}
 		f := os.NewFile(uintptr(fd), "nawa-env")
 		files = append(files, f)
 		for key, value := range values {
 			if _, err := fmt.Fprintf(f, "%s=\"%s\"\n", key, escapeEnv.Replace(value)); err != nil {
-				cleanupFiles()
+				closeFiles()
 				return nil, nil, fmt.Errorf("failed to write memfd for stack(%q): %w", name, err)
 			}
 		}
 	}
 
-	// one left by a command that was killed is used as it is
+	c.envLinkUsers.mu.Lock()
+	defer c.envLinkUsers.mu.Unlock()
+	c.envLinkUsers.count[name]++
+	release := func() {
+		closeFiles()
+		if c.envLinkUsers.count[name]--; c.envLinkUsers.count[name] == 0 {
+			delete(c.envLinkUsers.count, name)
+			// left behind, they would stop compose from being run by hand. One that stays is used again
+			_ = removeEnvLinks(dir)
+		}
+	}
+	cleanupFiles := func() {
+		c.envLinkUsers.mu.Lock()
+		defer c.envLinkUsers.mu.Unlock()
+		release()
+	}
+
+	// each process has its own descriptors behind the same links. One left by a command that was killed
+	// is used as it is
 	for link, target := range envLinks {
 		path := filepath.Join(dir, link)
 		err := os.Symlink(target, path)
@@ -84,7 +101,7 @@ func composeCommand(ctx context.Context, dir, name string, env EnvValues, args .
 			err = nil
 		}
 		if err != nil {
-			cleanupFiles()
+			release() // c.envLinkUsers.mu is still held
 			if errors.Is(err, os.ErrExist) {
 				err = fmt.Errorf("%w: %w", &FileInTheWayError{File: filepath.Join(name, link)}, err)
 			}
@@ -179,7 +196,7 @@ func (c *Catalog) checkComposeValues(ctx context.Context, name, compose string, 
 	if !interpolate {
 		args = append(args, "--no-interpolate")
 	}
-	cmd, cleanup, err := composeCommand(ctx, filepath.Join(c.dir, name), name, env, args...)
+	cmd, cleanup, err := c.composeCommand(ctx, name, env, args...)
 	if err != nil {
 		return err
 	}

@@ -19,10 +19,20 @@ import (
 
 const service = "services:\n  a:\n    image: nginx\n"
 
+// newComposeCatalog has a folder for the stack, which composeCommand runs in.
+func newComposeCatalog(t *testing.T, name string) *Catalog {
+	t.Helper()
+	c := newTestCatalog(t)
+	if err := makeDir(filepath.Join(c.dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // environmentOf is what compose would give the service "a".
 func environmentOf(t *testing.T, env EnvValues, compose string) map[string]string {
 	t.Helper()
-	cmd, cleanup, err := composeCommand(t.Context(), t.TempDir(), "web", env, "--file", "-", "config", "--format", "json")
+	cmd, cleanup, err := newComposeCatalog(t, "web").composeCommand(t.Context(), "web", env, "--file", "-", "config", "--format", "json")
 	if err != nil {
 		t.Fatalf("composeCommand() error = %v", err)
 	}
@@ -74,7 +84,8 @@ func TestComposeCommand_Env(t *testing.T) {
 // --dry-run loads the project as a deploy does, and then changes nothing
 func TestComposeCommand_DryRunUp(t *testing.T) {
 	env := EnvValues{Stack: map[string]string{"A": "1"}, Global: map[string]string{"B": "2"}}
-	cmd, cleanup, err := composeCommand(t.Context(), t.TempDir(), "nawa-test-dry-run", env, "--file", "-", "--dry-run", "up", "--detach")
+	const name = "nawa-test-dry-run"
+	cmd, cleanup, err := newComposeCatalog(t, name).composeCommand(t.Context(), name, env, "--file", "-", "--dry-run", "up", "--detach")
 	if err != nil {
 		t.Fatalf("composeCommand() error = %v", err)
 	}
@@ -101,7 +112,7 @@ func TestComposeCommand_SameDaemon(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("DOCKER_CONTEXT", "elsewhere")
 
-	cmd, cleanup, err := composeCommand(t.Context(), t.TempDir(), "web", EnvValues{}, "config")
+	cmd, cleanup, err := newComposeCatalog(t, "web").composeCommand(t.Context(), "web", EnvValues{}, "config")
 	if err != nil {
 		t.Fatalf("composeCommand() error = %v", err)
 	}
@@ -239,5 +250,27 @@ func TestValidate_NoDocker(t *testing.T) {
 	_, err := c.Validate(t.Context(), "web", service, "")
 	if err == nil || errors.Is(err, ErrInvalidCompose) {
 		t.Errorf("want an error that doesn't blame the file, got %v", err)
+	}
+}
+
+func TestComposeCommand_SharedLinks(t *testing.T) {
+	c := newComposeCatalog(t, "web")
+	dir := filepath.Join(c.dir, "web")
+	cleanups := make([]func(), 0, 2)
+	for range 2 {
+		_, cleanup, err := c.composeCommand(t.Context(), "web", EnvValues{}, "config")
+		if err != nil {
+			t.Fatalf("composeCommand() error = %v", err)
+		}
+		cleanups = append(cleanups, cleanup)
+	}
+
+	cleanups[0]()
+	if _, err := os.Readlink(filepath.Join(dir, ".env")); err != nil {
+		t.Errorf("want the link to stay for the other command, got %v", err)
+	}
+	cleanups[1]()
+	if _, err := os.Lstat(filepath.Join(dir, ".env")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want the last command to remove the link, got %v", err)
 	}
 }

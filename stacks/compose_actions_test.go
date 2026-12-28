@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
 
@@ -249,12 +250,47 @@ func TestComposeLifecycle(t *testing.T) {
     image: busybox:latest
     command: sleep 300
     stop_grace_period: 1s
+    env_file: [.env]
     environment:
-      GREETING: ${GREETING}
+      HELLO: ${GREETING}
     volumes: [data:/data]
 volumes:
   data:
 `, "GREETING=hello")
+	dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dc.Close() })
+	wantUndeployed := func(want bool) {
+		t.Helper()
+		containers, err := dc.ContainerList(t.Context(), container.ListOptions{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := c.Status(t.Context(), name, containers)
+		if err != nil {
+			t.Fatalf("Status() error = %v", err)
+		}
+		if status.Undeployed == nil || *status.Undeployed != want {
+			t.Errorf("want undeployed %v, got %v (%v)", want, status.Undeployed, status.CompareErr)
+		}
+	}
+	// saves the env of the stack and the global one
+	setEnv := func(env, global string) {
+		t.Helper()
+		s := mustRead(t, c, name)
+		if _, err := c.Update(t.Context(), name, s.Compose, env, s.ContentHash); err != nil {
+			t.Fatalf("Update() error = %v", err)
+		}
+		_, hash, err := c.ReadGlobalEnv(t.Context())
+		if err != nil {
+			t.Fatalf("ReadGlobalEnv() error = %v", err)
+		}
+		if _, err := c.WriteGlobalEnv(t.Context(), global, hash); err != nil {
+			t.Fatalf("WriteGlobalEnv() error = %v", err)
+		}
+	}
 
 	run := func(makeAction func(context.Context, string, []string) (ComposeActionFunc, error), projectDirs []string) {
 		t.Helper()
@@ -279,6 +315,14 @@ volumes:
 	if env := docker(t, "inspect", "--format", "{{.Config.Env}}", id); !strings.Contains(env, "GREETING=hello") {
 		t.Errorf("want the env of the stack in the container, got %s", env)
 	}
+	wantUndeployed(false)
+	setEnv("GREETING=hello", "UNUSED=1")
+	wantUndeployed(false)
+	setEnv("GREETING=changed", "UNUSED=1")
+	wantUndeployed(true)
+	setEnv("GREETING=hello", "UNUSED=1")
+	wantUndeployed(false)
+
 	run(c.ComposeUpAction, []string{dir}) // again, over its own containers
 
 	state := func() string { return docker(t, "ps", "--all", "--filter", filter, "--format", "{{.State}}") }

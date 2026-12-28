@@ -159,3 +159,40 @@ func (s *Store) QueryStackVersions(ctx context.Context, stack string) ([]StackVe
 	}
 	return list, nil
 }
+
+const updateStackVersionDeployedQuery = `
+	-- returning the id tells a version that is gone, such as with its stack
+	UPDATE stack_versions SET deployed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? RETURNING id
+`
+
+// UpdateStackVersionDeployed records that a version was deployed just now. It returns an error
+// wrapping sql.ErrNoRows if there is no such version.
+func (s *Store) UpdateStackVersionDeployed(ctx context.Context, id string) error {
+	var updated string
+	if err := s.QueryRowContext(ctx, updateStackVersionDeployedQuery, id).Scan(&updated); err != nil {
+		return fmt.Errorf("failed to set deployed_at of stack_version(%q): %w", id, err)
+	}
+	return nil
+}
+
+type DeployedStackVersion struct {
+	ID         string
+	Compose    string    // the YAML
+	DeployedAt time.Time // set by the database, in UTC
+}
+
+const selectDeployedStackVersionQuery = `
+	-- the one deployed last, which isn't always the newest
+	SELECT id, compose, deployed_at FROM stack_versions
+	WHERE stack_name = ? AND deployed_at IS NOT NULL ORDER BY deployed_at DESC LIMIT 1
+`
+
+// QueryDeployedStackVersion returns an error wrapping sql.ErrNoRows if the stack was never deployed.
+func (t *Tx) QueryDeployedStackVersion(ctx context.Context, stack string) (DeployedStackVersion, error) {
+	var v DeployedStackVersion
+	err := t.tx.QueryRowContext(ctx, selectDeployedStackVersionQuery, stack).Scan(&v.ID, &v.Compose, &v.DeployedAt)
+	if err != nil {
+		return DeployedStackVersion{}, fmt.Errorf("failed to select deployed stack_version for stack(%q): %w", stack, err)
+	}
+	return v, nil
+}

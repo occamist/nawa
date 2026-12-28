@@ -19,9 +19,10 @@ import (
 type stackSummary struct {
 	Name    string `json:"name"`    // identifies the stack, e.g. web
 	Version string `json:"version"` // changes when the YAML does, not the env, e.g. "9f86d081..."
+	State   string `json:"state"`   // none, running, partial or stopped, "" if Docker couldn't be asked
 }
 
-func ListStacks(catalog *stacks.Catalog) http.HandlerFunc {
+func ListStacks(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		list, err := catalog.List(r.Context())
 		if err != nil {
@@ -29,9 +30,21 @@ func ListStacks(catalog *stacks.Catalog) http.HandlerFunc {
 			http.Error(w, "failed to list stacks: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
+		// the stacks are still listed without Docker, to be opened and edited
+		containers, dockerErr := dc.ContainerList(r.Context(), container.ListOptions{
+			All:     true,
+			Filters: filters.NewArgs(filters.Arg("label", "com.docker.compose.project")),
+		})
+		if dockerErr != nil {
+			slog.Error("list containers of stacks", "err", dockerErr)
+		}
 		summaries := make([]stackSummary, 0, len(list))
 		for _, s := range list {
-			summaries = append(summaries, stackSummary{Name: s.Name, Version: s.Version})
+			summary := stackSummary{Name: s.Name, Version: s.Version}
+			if dockerErr == nil {
+				summary.State, _ = catalog.State(s.Name, containers)
+			}
+			summaries = append(summaries, summary)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -81,6 +94,20 @@ type stackDetail struct {
 	MissingVariables []string `json:"missing_variables"` // variables with no value, null if the YAML or env no longer parses
 }
 
+// missingVariables are the ones that the YAML needs and have no value. It is nil if the YAML or env no
+// longer parses, so that the stack can still be opened and fixed.
+func missingVariables(compose, env, global string) []string {
+	values, err := stacks.ParseEnv(env, global)
+	if err != nil {
+		return nil
+	}
+	missing, err := stacks.MissingVariables(compose, values.Resolved)
+	if err != nil {
+		return nil
+	}
+	return append([]string{}, missing...)
+}
+
 func ReadStack(catalog *stacks.Catalog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -97,16 +124,11 @@ func ReadStack(catalog *stacks.Catalog) http.HandlerFunc {
 			return
 		}
 		detail := stackDetail{
-			Version:         s.Version,
-			ContentHash:     s.ContentHash,
-			ComposeFileText: s.Compose,
-			EnvFileText:     s.Env,
-		}
-		// left null on failure, so that the stack can still be opened and fixed
-		if values, err := stacks.ParseEnv(s.Env, global); err == nil {
-			if missing, err := stacks.MissingVariables(s.Compose, values.Resolved); err == nil {
-				detail.MissingVariables = append([]string{}, missing...)
-			}
+			Version:          s.Version,
+			ContentHash:      s.ContentHash,
+			ComposeFileText:  s.Compose,
+			EnvFileText:      s.Env,
+			MissingVariables: missingVariables(s.Compose, s.Env, global),
 		}
 
 		w.Header().Set("Content-Type", "application/json")

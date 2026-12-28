@@ -53,6 +53,14 @@ type Catalog struct {
 	dir     string // must be absolute dir path
 
 	mu sync.Mutex // guards the files. A transaction can't, as cancelling its context ends it early
+
+	// Two compose commands can use the env links of one stack at the same time. For example, nawa can
+	// read the status during a deploy. If the command that stops first removes the links, the other
+	// command can fail. Thus, only the last command removes them.
+	envLinkUsers struct {
+		mu    sync.Mutex     // stops a new command from using links that another command is removing
+		count map[string]int // for each stack name, because each stack has its own links
+	}
 }
 
 func NewCatalog(db *store.Store, cipher *secrets.Cipher, dir string) (*Catalog, error) {
@@ -64,7 +72,9 @@ func NewCatalog(db *store.Store, cipher *secrets.Cipher, dir string) (*Catalog, 
 	if err := makeDir(dir); err != nil {
 		return nil, fmt.Errorf("failed to create the stacks dir: %w", err)
 	}
-	return &Catalog{db: db, cipher: cipher, dir: dir}, nil
+	c := &Catalog{db: db, cipher: cipher, dir: dir}
+	c.envLinkUsers.count = map[string]int{}
+	return c, nil
 }
 
 func sha256Hex(s string) string {

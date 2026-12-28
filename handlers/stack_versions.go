@@ -42,6 +42,8 @@ type stackVersionDetail struct {
 	CreatedAt       time.Time `json:"created_at"`        // when it was saved, in UTC
 	RestoredFrom    string    `json:"restored_from"`     // the version it brought back, "" if it isn't a restore
 	ComposeFileText string    `json:"compose_file_text"` // the text of compose.yaml as it was then
+	// variables that this YAML needs and have no value today, null if the YAML or env no longer parses
+	MissingVariables []string `json:"missing_variables"`
 }
 
 func ReadStackVersion(catalog *stacks.Catalog) http.HandlerFunc {
@@ -52,7 +54,25 @@ func ReadStackVersion(catalog *stacks.Catalog) http.HandlerFunc {
 			http.Error(w, "failed to read stack version: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
-		detail := stackVersionDetail{Version: v.ID, CreatedAt: v.CreatedAt, RestoredFrom: v.RestoredFrom, ComposeFileText: v.Compose}
+		current, err := catalog.Read(r.Context(), r.PathValue("name"))
+		if err != nil {
+			slog.Error("read stack", "err", err)
+			http.Error(w, "failed to read stack: "+stackMessage(err), stackStatusCode(err))
+			return
+		}
+		global, _, err := catalog.ReadGlobalEnv(r.Context())
+		if err != nil {
+			slog.Error("read global env", "err", err)
+			http.Error(w, "failed to read global env: "+stackMessage(err), stackStatusCode(err))
+			return
+		}
+		detail := stackVersionDetail{
+			Version:          v.ID,
+			CreatedAt:        v.CreatedAt,
+			RestoredFrom:     v.RestoredFrom,
+			ComposeFileText:  v.Compose,
+			MissingVariables: missingVariables(v.Compose, current.Env, global),
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(detail); err != nil {

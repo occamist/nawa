@@ -25,6 +25,9 @@ func TestStackVersions(t *testing.T) {
 	}
 
 	// PORT has been removed since, which saves with a warning
+	if diff := cmp.Diff([]string{"PORT"}, old.MissingVariables); diff != "" {
+		t.Errorf("want the version to need PORT (-want +got):\n%s", diff)
+	}
 	restore := restoreStackRequest{ContentHash: second.ContentHash}
 	restored := mustDecode[restoreStackResponse](t, send(t, h, http.MethodPost, path+"/restore", restore), http.StatusOK)
 	if diff := cmp.Diff([]string{"PORT"}, restored.MissingVariables); diff != "" {

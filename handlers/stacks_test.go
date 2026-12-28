@@ -52,11 +52,12 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog, string) {
 	}))
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /stacks", ListStacks(catalog))
+	mux.HandleFunc("GET /stacks", ListStacks(catalog, dc))
 	mux.HandleFunc("POST /stacks", CreateStack(catalog, dc))
 	mux.HandleFunc("POST /stacks/sync", SyncStacks(catalog))
 	mux.HandleFunc("GET /stacks/{name}", ReadStack(catalog))
 	mux.HandleFunc("PUT /stacks/{name}", UpdateStack(catalog))
+	mux.HandleFunc("GET /stacks/{name}/status", ReadStackStatus(catalog, dc))
 	mux.HandleFunc("DELETE /stacks/{name}", DeleteStack(catalog, dc))
 	mux.HandleFunc("POST /stacks/{name}/deploy", DeployStack(catalog, dc, time.Minute, time.Minute))
 	mux.HandleFunc("POST /stacks/{name}/stop", StopStack(catalog, dc, time.Minute, time.Minute))
@@ -134,7 +135,7 @@ func TestStacks(t *testing.T) {
 		t.Errorf("want Cache-Control no-store, got %q", got)
 	}
 	list := mustDecode[[]stackSummary](t, send(t, h, http.MethodGet, "/stacks", nil), http.StatusOK)
-	if diff := cmp.Diff([]stackSummary{{Name: "web", Version: updated.Version}}, list); diff != "" {
+	if diff := cmp.Diff([]stackSummary{{Name: "web", Version: updated.Version, State: stacks.StateNone}}, list); diff != "" {
 		t.Errorf("list mismatch (-want +got):\n%s", diff)
 	}
 

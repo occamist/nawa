@@ -13,8 +13,8 @@ import (
 
 var ErrBusy = errors.New("a compose command is already running for this stack")
 
-// claim marks a stack as having a compose command in its folder, until release is called. A command
-// removes the env links when it ends, so there can be only one.
+// claim marks a stack as having a compose command in its folder, until release is called. Two that
+// change the same containers would get in each other's way, so there can be only one.
 func (c *Catalog) claim(name string) (release func(), err error) {
 	if _, running := c.running.LoadOrStore(name, true); running {
 		return nil, ErrBusy
@@ -50,7 +50,7 @@ var composeActionTimeout = 30 * time.Minute // a var for tests
 func (c *Catalog) newComposeAction(ctx context.Context, name string, env EnvValues, stdin io.Reader, release func(), args ...string) (ComposeActionFunc, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), composeActionTimeout)
 	args = append([]string{"--ansi", "never", "--progress", "plain"}, args...)
-	cmd, cleanup, err := composeCommand(ctx, filepath.Join(c.dir, name), name, env, args...)
+	cmd, cleanup, err := c.composeCommand(ctx, name, env, args...)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -71,9 +71,11 @@ func (c *Catalog) newComposeAction(ctx context.Context, name string, env EnvValu
 var (
 	ErrUnsynced         = errors.New("compose.yaml was changed by hand, reload the page before you deploy")
 	ErrMissingVariables = errors.New("these variables have no value")
+	ErrNotRecorded      = errors.New("the stack was deployed, but nawa couldn't record it")
 )
 
-// ComposeUpAction checks a stack and prepares compose up. See claimProject for projectDirs.
+// ComposeUpAction checks a stack and prepares compose up, which is recorded if it succeeds. See
+// claimProject for projectDirs.
 func (c *Catalog) ComposeUpAction(ctx context.Context, name string, projectDirs []string) (action ComposeActionFunc, err error) {
 	release, err := c.claimProject(name, projectDirs)
 	if err != nil {
@@ -119,7 +121,22 @@ func (c *Catalog) ComposeUpAction(ctx context.Context, name string, projectDirs 
 		return nil, err
 	}
 
-	return c.newComposeAction(ctx, name, env, strings.NewReader(s.Compose), release, "--file", "-", "up", "--detach", "--remove-orphans")
+	// released here rather than by the command, so that the deploy is recorded before the next one starts
+	up, err := c.newComposeAction(ctx, name, env, strings.NewReader(s.Compose), func() {},
+		"--file", "-", "up", "--detach", "--remove-orphans")
+	if err != nil {
+		return nil, err
+	}
+	return func(w io.Writer) error {
+		defer release()
+		if err := up(w); err != nil {
+			return err
+		}
+		if err := c.db.UpdateStackVersionDeployed(context.WithoutCancel(ctx), s.Version); err != nil {
+			return fmt.Errorf("%w: %w", ErrNotRecorded, err)
+		}
+		return nil
+	}, nil
 }
 
 // ComposeStopAction prepares compose stop, which keeps the containers.

@@ -139,6 +139,8 @@ func stackAction(verb string, makeAction makeComposeActionFunc, dc *client.Clien
 				}
 				event := "event: done\ndata:\n\n"
 				switch err := <-result; {
+				case errors.Is(err, stacks.ErrNotRecorded):
+					event = "event: failed\ndata: " + stacks.ErrNotRecorded.Error() + "\n\n"
 				case errors.Is(err, context.DeadlineExceeded):
 					event = "event: failed\ndata: docker compose took too long and was stopped\n\n"
 				case err != nil:

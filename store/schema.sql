@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS stack_versions (
     compose TEXT NOT NULL,
     restored_from TEXT NOT NULL DEFAULT '', -- empty if not a restore
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- UTC time
+    deployed_at DATETIME, -- last successful deploy, UTC time, NULL if never
     UNIQUE (stack_name, seq)
 );
 

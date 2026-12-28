@@ -19,11 +19,12 @@ import (
 	"github.com/occamist/nawa/dockertest"
 )
 
-// fakeDocker makes "docker" a shell script. compose config succeeds, and the rest runs body.
+// fakeDocker makes "docker" a shell script. compose config succeeds, with the hash h1 for a service a,
+// and the rest runs body.
 func fakeDocker(t *testing.T, body string) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\ncase \"$*\" in *config*) exit 0 ;; esac\n" + body + "\n"
+	script := "#!/bin/sh\ncase \"$*\" in *--hash*) echo a h1; exit 0 ;; *config*) exit 0 ;; esac\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o700); err != nil { //nolint:gosec // it is run
 		t.Fatal(err)
 	}
