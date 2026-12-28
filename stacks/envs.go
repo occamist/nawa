@@ -1,8 +1,19 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/compose-spec/compose-go/v2/dotenv"
+	"github.com/compose-spec/compose-go/v2/template"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/occamist/nawa/store"
 )
@@ -55,4 +66,126 @@ func (c *Catalog) writeEnv(ctx context.Context, tx *store.Tx, stack, env string)
 		return fmt.Errorf("failed to upsert env_file for stack(%q): %w", stack, err)
 	}
 	return nil
+}
+
+// the only part of a parse error that is kept, as the rest quotes the env, which holds secrets
+var errorLine = regexp.MustCompile(`line \d+`)
+
+var ErrInvalidEnv = errors.New("invalid env")
+
+func invalidEnv(scope string, err error) error {
+	line := cmp.Or(errorLine.FindString(err.Error()), "an unknown line")
+	return fmt.Errorf("failed to parse the %s env at %s: %w", scope, line, ErrInvalidEnv)
+}
+
+// EnvValues are what compose gets. Blank values are left out, so they count as not set.
+type EnvValues struct {
+	Stack    map[string]string // the stack's own, for env_file: .env
+	Global   map[string]string // the global ones, for env_file: .global.env
+	Resolved map[string]string // for ${VAR}, where the stack's values win over the global ones
+}
+
+// ParseEnv parses the env of a stack and the global one, which the stack's can refer to.
+func ParseEnv(stackEnv, globalEnv string) (EnvValues, error) {
+	global, err := dotenv.UnmarshalWithLookup(globalEnv, nil)
+	if err != nil {
+		return EnvValues{}, invalidEnv("global", err)
+	}
+	// parsed once to learn which names the stack sets
+	stack, err := dotenv.UnmarshalWithLookup(stackEnv, func(name string) (string, bool) {
+		value, ok := global[name]
+		return value, ok
+	})
+	if err != nil {
+		return EnvValues{}, invalidEnv("stack", err)
+	}
+	// and again on top of the global values, so that its own values come first in ${VAR}
+	all := maps.Clone(global)
+	if err := dotenv.ParseWithFormat(strings.NewReader(stackEnv), "", all, nil, dotenv.DotEnv); err != nil {
+		return EnvValues{}, invalidEnv("stack", err)
+	}
+	for name := range stack {
+		stack[name] = all[name]
+	}
+
+	blank := func(_, value string) bool { return strings.TrimSpace(value) == "" }
+	maps.DeleteFunc(stack, blank)
+	maps.DeleteFunc(global, blank)
+	resolved := maps.Clone(global)
+	maps.Copy(resolved, stack)
+	return EnvValues{Stack: stack, Global: global, Resolved: resolved}, nil
+}
+
+var ErrInvalidCompose = errors.New("invalid compose file")
+
+// matches $$, ${VAR} and $VAR. $$ is there so that what follows it is left alone.
+var plainReference = regexp.MustCompile(`\$\$|\$\{[_a-zA-Z][_a-zA-Z0-9]*\}|\$[_a-zA-Z][_a-zA-Z0-9]*`)
+
+// MissingVariables returns the variables that the YAML needs and env lacks.
+func MissingVariables(compose string, env map[string]string) ([]string, error) {
+	lookup := func(name string) (string, bool) {
+		if name == "COMPOSE_PROJECT_NAME" {
+			return name, true // compose sets it itself
+		}
+		value, ok := env[name]
+		return value, ok
+	}
+	missing := map[string]bool{}
+
+	var walk func(node any) error
+	walk = func(node any) error {
+		var children []any
+		switch node := node.(type) {
+		case string:
+			// ${VAR?} fails when VAR isn't set, which makes compose-go name it, while following
+			// its own rules for defaults and nesting
+			text := plainReference.ReplaceAllStringFunc(node, func(match string) string {
+				if match == "$$" {
+					return match
+				}
+				return "${" + strings.Trim(match, "${}") + "?}"
+			})
+			_, err := template.SubstituteWithOptions(text, lookup)
+			if err == nil {
+				return nil
+			}
+			failures := []error{err}
+			if joined, ok := err.(interface{ Unwrap() []error }); ok {
+				failures = joined.Unwrap()
+			}
+			for _, failure := range failures {
+				required, ok := errors.AsType[*template.MissingRequiredError](failure)
+				if !ok {
+					return fmt.Errorf("failed to substitute variables: %w: %w", ErrInvalidCompose, failure)
+				}
+				missing[required.Variable] = true
+			}
+		case map[string]any:
+			children = slices.Collect(maps.Values(node))
+		case map[any]any:
+			children = slices.Collect(maps.Values(node))
+		case []any:
+			children = node
+		}
+		for _, child := range children {
+			if err := walk(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	decoder := yaml.NewDecoder(strings.NewReader(compose))
+	for {
+		var document any
+		if err := decoder.Decode(&document); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("failed to decode YAML: %w: %w", ErrInvalidCompose, err)
+		}
+		if err := walk(document); err != nil {
+			return nil, err
+		}
+	}
+	return slices.Sorted(maps.Keys(missing)), nil
 }

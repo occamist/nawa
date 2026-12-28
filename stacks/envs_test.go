@@ -2,8 +2,12 @@ package stacks
 
 import (
 	"bytes"
+	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestWriteGlobalEnv(t *testing.T) {
@@ -78,6 +82,113 @@ func TestRead_EnvFromAnotherRow(t *testing.T) {
 		}
 		if _, err := c.Read(t.Context(), "web"); err == nil {
 			t.Errorf("env of stack(%q) in web's row: want an error, got nil", from)
+		}
+	}
+}
+
+func TestParseEnv(t *testing.T) {
+	type values = map[string]string
+	tests := []struct {
+		name          string
+		stack, global string
+		want          EnvValues
+	}{
+		{"nothing", "", "", EnvValues{values{}, values{}, values{}}},
+		{
+			"stack wins", "A=stack", "A=global\nB=global",
+			EnvValues{values{"A": "stack"}, values{"A": "global", "B": "global"}, values{"A": "stack", "B": "global"}},
+		},
+		{
+			"blank falls back to global", "A=\nB=\"  \"\nC=", "A=global\nB=global\nC=  ",
+			EnvValues{values{}, values{"A": "global", "B": "global"}, values{"A": "global", "B": "global"}},
+		},
+		{
+			"stack refers to global", "URL=https://${DOMAIN}", "DOMAIN=example.com",
+			EnvValues{values{"URL": "https://example.com"}, values{"DOMAIN": "example.com"}, values{"URL": "https://example.com", "DOMAIN": "example.com"}},
+		},
+		{
+			"own value comes before global", "HOST=local\nURL=${HOST}", "HOST=remote",
+			EnvValues{values{"HOST": "local", "URL": "local"}, values{"HOST": "remote"}, values{"HOST": "local", "URL": "local"}},
+		},
+		{
+			"quotes and comments", "# note\nexport A='p$word' \nB=\"two words\" # why", "",
+			EnvValues{values{"A": "p$word", "B": "two words"}, values{}, values{"A": "p$word", "B": "two words"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseEnv(tt.stack, tt.global)
+			if err != nil {
+				t.Fatalf("ParseEnv() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("ParseEnv() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseEnv_Invalid(t *testing.T) {
+	// the parser quotes these in its errors
+	for _, env := range []string{"A=1\nPASS=\"hunter2", "A=1\nbad hunter2!=x", "A=1\nPASS=hunter2${"} {
+		for _, envs := range [][2]string{{env, ""}, {"", env}} {
+			_, err := ParseEnv(envs[0], envs[1])
+			if !errors.Is(err, ErrInvalidEnv) {
+				t.Errorf("ParseEnv(%q): want ErrInvalidEnv, got %v", envs, err)
+			} else if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("ParseEnv(%q): want no env in the error, got %v", envs, err)
+			}
+		}
+	}
+	_, err := ParseEnv("A=1\nB=\"open", "")
+	if err == nil || !strings.Contains(err.Error(), "stack env at line 2") {
+		t.Errorf("want the env and line in the error, got %v", err)
+	}
+}
+
+func TestMissingVariables(t *testing.T) {
+	tests := []struct {
+		name, compose string
+		want          []string
+	}{
+		{"no variables", "a: nginx", nil},
+		{"empty file", "", nil},
+		{"both forms", "a: ${A}\nb: $B", []string{"A", "B"}},
+		{"set", "a: ${SET}-$SET", nil},
+		{"sorted, once each", "a: ${B}-${A}-$B", []string{"A", "B"}},
+		{"defaults", "a: ${A:-x} ${B-x} ${C:-} ${D:+x} ${E+x}", nil},
+		{"required", "a: ${A:?set it}\nb: ${B?}", []string{"A", "B"}},
+		{"escaped", "a: $$A $${B} price$$", nil},
+		{"after an escaped dollar", "a: $$$A", []string{"A"}},
+		{"default needed", "a: ${A:-${B}}", []string{"B"}},
+		{"default not needed", "a: ${SET:-${B}}", nil},
+		{"alternative needed", "a: ${SET:+$B}", []string{"B"}},
+		{"alternative not needed", "a: ${A:+$B}", nil},
+		{"next to a default", "a: ${A}${B:-x}${C}", []string{"A", "C"}},
+		{"lists and maps", "a:\n  - b: ${A}\n  - 8080\n  - true", []string{"A"}},
+		{"not in keys or comments", "${A}: x # ${B}", nil},
+		{"non-string keys", "a:\n  1: ${A}", []string{"A"}},
+		{"anchors", "a: &x\n  b: ${A}\nc:\n  <<: *x", []string{"A"}},
+		{"several documents", "a: ${A}\n---\nb: ${B}", []string{"A", "B"}},
+		{"set by compose", "a: ${COMPOSE_PROJECT_NAME}", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := MissingVariables(tt.compose, map[string]string{"SET": "1"})
+			if err != nil {
+				t.Fatalf("MissingVariables() error = %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("MissingVariables(%q) mismatch (-want +got):\n%s", tt.compose, diff)
+			}
+		})
+	}
+}
+
+func TestMissingVariables_Invalid(t *testing.T) {
+	for _, compose := range []string{"a: [", "a: ${", "a: ${1}", "a: &x [*x]"} {
+		if _, err := MissingVariables(compose, nil); !errors.Is(err, ErrInvalidCompose) {
+			t.Errorf("MissingVariables(%q): want ErrInvalidCompose, got %v", compose, err)
 		}
 	}
 }
