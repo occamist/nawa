@@ -50,7 +50,7 @@ describe("failures", () => {
     { name: "delete", call: () => deleteStack("web") },
   ])("$name throws the server's message", async ({ call }) => {
     fetchMock.mockResolvedValue(new Response("stack not found\n", { status: 404 }));
-    await expect(call()).rejects.toThrow(/^stack not found$/);
+    await expect(call()).rejects.toMatchObject({ message: "stack not found", status: 404 });
   });
 
   it("throws the status when there is no message", async () => {

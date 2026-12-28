@@ -1,4 +1,5 @@
 ---
+import ConfirmModal from "@components/ConfirmModal.astro";
 import PageHeader from "@components/PageHeader.astro";
 import AppLayout from "@layouts/AppLayout.astro";
 ---
@@ -11,38 +12,78 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         <div class="compose">
             <nav class="panel" aria-label="Stacks">
-                <div class="panel__header">Stacks</div>
+                <div class="panel__header">
+                    Stacks
+                    <a href="/containers/compose?new" class="btn btn--action new-btn" aria-label="New stack" title="New stack">+</a>
+                </div>
                 <ul id="stack-list" class="stack-list">
                     <li class="stack-list__message">Loading…</li>
                 </ul>
             </nav>
 
-            <section class="panel stack-view" aria-live="polite">
-                <p id="stack-status" class="stack-view__status">Select a stack to see its compose file.</p>
+            <section class="panel stack-view">
+                <p id="stack-status" class="stack-view__status" aria-live="polite">Select a stack, or create a new one.</p>
                 <div id="stack-detail" class="stack-view__detail" hidden>
                     <div class="panel__header stack-view__header">
                         <h2 id="stack-name" class="stack-view__name"></h2>
+                        <input
+                            id="stack-name-input"
+                            class="stack-view__input"
+                            aria-label="Stack name"
+                            placeholder="stack-name"
+                            maxlength="64"
+                            autocomplete="off"
+                            autocapitalize="off"
+                            spellcheck="false"
+                        />
                         <span class="stack-view__file">compose.yaml</span>
+                        <div class="stack-view__actions">
+                            <span id="stack-unsaved" class="stack-view__unsaved" hidden>Unsaved changes</span>
+                            <button id="save-btn" class="btn btn--primary stack-view__save" type="button" title="Ctrl+S">Save</button>
+                            <button id="delete-btn" class="btn btn--danger" type="button">Delete</button>
+                        </div>
                     </div>
-                    <pre class="stack-view__code" tabindex="0"><code id="stack-compose"></code></pre>
+                    <div id="save-error" class="save-error" role="alert" hidden>
+                        <p id="save-error-text" class="save-error__text"></p>
+                        <button id="reload-btn" class="btn btn--dark" type="button">Reload</button>
+                    </div>
+                    <div id="editor" class="stack-view__editor"></div>
                 </div>
             </section>
         </div>
     </main>
+    <ConfirmModal />
 </AppLayout>
 
 <script>
-    import { listStacks, readStack, type StackSummary } from "@libs/stacks/api";
+    import { deleteStack, listStacks, RequestError, readStack, type StackSummary } from "@libs/stacks/api";
+    import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft } from "@libs/stacks/draft";
+    import { createYamlEditor } from "@libs/stacks/editor";
+    import { describeSaveError } from "@libs/stacks/errors";
     import { validateStackName } from "@libs/stacks/validation";
     import { toast } from "@libs/toast";
 
-    // The open stack, taken from /containers/compose?stack=...
-    const selected = new URLSearchParams(window.location.search).get("stack");
+    // The open stack, taken from /containers/compose?stack=..., while ?new starts one
+    const params = new URLSearchParams(window.location.search);
+    let selected = params.get("stack");
 
     const list = document.getElementById("stack-list")!;
     const countEl = document.getElementById("stack-count")!;
     const status = document.getElementById("stack-status")!;
     const detail = document.getElementById("stack-detail")!;
+    const nameEl = document.getElementById("stack-name")!;
+    const nameInput = document.getElementById("stack-name-input") as HTMLInputElement;
+    const unsavedEl = document.getElementById("stack-unsaved")!;
+    const saveBtn = document.getElementById("save-btn") as HTMLButtonElement;
+    const deleteBtn = document.getElementById("delete-btn") as HTMLButtonElement;
+    const saveErrorEl = document.getElementById("save-error")!;
+    const saveErrorText = document.getElementById("save-error-text")!;
+    const reloadBtn = document.getElementById("reload-btn")!;
+
+    let draft: Draft | undefined; // of the stack in the editor
+    let busy = false; // while saving or deleting
+    let leaving = false; // after a delete, so that leaving asks nothing
+    const editor = createYamlEditor(document.getElementById("editor")!, refresh);
 
     // List items are created here, so they need Astro's scope attribute for the styles below to match.
     const scopeAttr = list.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"))!;
@@ -87,6 +128,34 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
+    function isUnsaved(): boolean {
+        return !leaving && draft !== undefined && hasUnsavedChanges(draft, nameInput.value, editor.getText());
+    }
+
+    function refresh(): void {
+        const unsaved = isUnsaved();
+        unsavedEl.hidden = !unsaved;
+        saveBtn.disabled = busy || !unsaved;
+        deleteBtn.disabled = busy;
+    }
+
+    function showName(name: string | null): void {
+        nameEl.textContent = name;
+        nameEl.hidden = name === null;
+        nameInput.hidden = name !== null;
+        deleteBtn.hidden = name === null;
+    }
+
+    function openEditor(stack: Omit<Draft, "composeFileText">, text: string): void {
+        editor.load(text);
+        // compared as the editor holds it, which has only \n line ends
+        draft = { ...stack, composeFileText: editor.getText() };
+        showName(draft.name);
+        status.hidden = true;
+        detail.hidden = false;
+        refresh();
+    }
+
     async function loadStack(name: string): Promise<void> {
         // shown in place, as the toasts may not be listening this early
         const check = validateStackName(name);
@@ -98,19 +167,100 @@ import AppLayout from "@layouts/AppLayout.astro";
         try {
             const stack = await readStack(name);
             if (!stack) return;
-
-            document.getElementById("stack-name")!.textContent = name;
-            document.getElementById("stack-compose")!.textContent = stack.compose_file_text;
-            status.hidden = true;
-            detail.hidden = false;
+            openEditor({ name, envFileText: stack.env_file_text, contentHash: stack.content_hash }, stack.compose_file_text);
         } catch (err: any) {
             toast.error(err.message);
             status.textContent = "Failed to load the stack.";
         }
     }
 
+    function showSaveError(err: Error): void {
+        const problem = describeSaveError(err.message);
+        // a 409 for a saved stack means that it changed elsewhere since it was opened
+        const stale = err instanceof RequestError && err.status === 409 && draft?.name !== null;
+        saveErrorText.textContent = stale
+            ? "This stack was changed since you opened it. Copy your changes, then reload."
+            : problem.text;
+        reloadBtn.hidden = !stale;
+        saveErrorEl.hidden = false;
+        editor.markLine(problem.line);
+    }
+
+    async function save(): Promise<void> {
+        if (!draft || busy || !isUnsaved()) return;
+        const isNew = draft.name === null;
+        busy = true;
+        refresh();
+        saveErrorEl.hidden = true;
+        editor.markLine();
+        try {
+            const result = await saveDraft(draft, nameInput.value, editor.getText());
+            if (!result) return;
+            draft = result.draft;
+            if (isNew) {
+                selected = draft.name;
+                showName(selected);
+                history.replaceState(null, "", `/containers/compose?stack=${encodeURIComponent(selected!)}`);
+            }
+            const missing = result.saved.missing_variables;
+            if (missing.length === 0) toast.success("Saved");
+            else toast.info(`Saved, but these variables have no value: ${missing.join(", ")}`);
+            loadList();
+        } catch (err: any) {
+            showSaveError(err);
+        } finally {
+            busy = false;
+            refresh();
+        }
+    }
+
+    saveBtn.addEventListener("click", save);
+    reloadBtn.addEventListener("click", () => window.location.reload());
+    nameInput.addEventListener("input", refresh);
+    nameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") save();
+    });
+    document.addEventListener("keydown", (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
+        e.preventDefault(); // instead of the browser saving the page
+        save();
+    });
+    // covers every way out, as each link here loads a new page
+    window.addEventListener("beforeunload", (e) => {
+        if (isUnsaved()) e.preventDefault();
+    });
+
+    deleteBtn.addEventListener("click", () => {
+        const name = draft?.name;
+        if (!name) return;
+        const message = `"${name}" will be deleted with its version history and env. This action cannot be undone.`;
+        document.dispatchEvent(
+            new CustomEvent("modal:open", { detail: { id: name, title: "Delete stack?", confirmLabel: "Delete", message } }),
+        );
+    });
+    document.addEventListener("modal:confirm", async (e: Event) => {
+        const { id: name } = (e as CustomEvent<{ id: string }>).detail;
+        busy = true;
+        refresh();
+        try {
+            if (!(await deleteStack(name))) return;
+            leaving = true;
+            window.location.replace("/containers/compose");
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            busy = false;
+            refresh();
+        }
+    });
+
     loadList();
-    if (selected !== null) loadStack(selected);
+    if (params.has("new")) {
+        openEditor({ name: null, envFileText: "", contentHash: "" }, NEW_STACK_YAML);
+        nameInput.focus();
+    } else if (selected !== null) {
+        loadStack(selected);
+    }
 </script>
 
 <style lang="scss">
@@ -202,7 +352,34 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
+    // a lone + in the panel header, whose spacing would push it off centre
+    .new-btn {
+        margin-left: auto;
+        min-width: 28px;
+        padding: 0;
+        font-size: 18px;
+        letter-spacing: normal;
+        color: #fff;
+        background: var(--color-action);
+        border-color: var(--color-action);
+
+        &:hover:not(:disabled) {
+            color: #fff;
+            background: var(--color-action-hover);
+            border-color: var(--color-action-hover);
+        }
+        &:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
+        }
+    }
+
     .stack-view {
+        // flex and .btn would otherwise show what is hidden
+        [hidden] {
+            display: none;
+        }
+
         &__status {
             margin: auto;
             padding: var(--space-6);
@@ -219,14 +396,14 @@ import AppLayout from "@layouts/AppLayout.astro";
             flex: 1;
             flex-direction: column;
             min-height: 0;
-            &[hidden] {
-                display: none;
-            }
         }
 
         &__header {
-            justify-content: space-between;
+            flex-wrap: wrap;
             gap: var(--space-3);
+            padding-block: var(--space-1);
+            letter-spacing: normal;
+            text-transform: none;
         }
 
         &__name {
@@ -234,28 +411,75 @@ import AppLayout from "@layouts/AppLayout.astro";
             text-overflow: ellipsis;
             white-space: nowrap;
             font-size: 14px;
-            letter-spacing: normal;
-            text-transform: none;
             color: var(--color-text);
+        }
+
+        &__input {
+            width: 220px;
+            padding: 3px 10px;
+            background: var(--color-bg);
+            color: var(--color-text);
+            border: 1px solid var(--color-border-input);
+            border-radius: var(--radius-md);
+            font-family: var(--font-system);
+            font-size: 14px;
+            outline: none;
+
+            &:focus {
+                border-color: var(--color-action);
+                box-shadow: 0 0 0 3px rgba(16, 96, 255, 0.25);
+            }
         }
 
         &__file {
             font-family: monospace;
             font-weight: 400;
-            letter-spacing: normal;
-            text-transform: none;
         }
 
-        &__code {
-            flex: 1;
-            overflow: auto;
-            padding: var(--space-4);
-            background: var(--color-bg-deep);
-            color: var(--color-text-muted);
-            font-family: monospace;
+        &__actions {
+            display: flex;
+            align-items: center;
+            gap: var(--space-3);
+            margin-left: auto;
+        }
+
+        &__unsaved {
+            color: #e8922a;
+            font-weight: 500;
+            font-size: 12px;
+        }
+
+        &__save {
+            width: auto;
+            padding: 5px 18px;
             font-size: 13px;
-            line-height: 1.6;
-            tab-size: 2;
+        }
+
+        &__editor {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+    }
+
+    .save-error {
+        display: flex;
+        flex-shrink: 0;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-3);
+        max-height: 35%;
+        overflow: auto;
+        padding: var(--space-3) var(--space-4);
+        background: rgba(115, 30, 37, 0.25);
+        border-bottom: 1px solid rgba(229, 115, 115, 0.4);
+        color: #ef9a9a;
+
+        &__text {
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
         }
     }
 

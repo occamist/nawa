@@ -32,11 +32,22 @@ export type StackChange = {
   content_hash: string; // of the stack that was loaded
 };
 
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 // Every call resolves to undefined, or false, once the session has ended, as sessionFetch is then
 // redirecting. A response that isn't ok is thrown with the server's message, or else its status.
 async function send(url: string, init?: RequestInit): Promise<Response | undefined> {
   const res = await sessionFetch(url, init);
-  if (res && !res.ok) throw new Error((await res.text()).trim() || `request failed with status ${res.status}`);
+  if (res && !res.ok) {
+    throw new RequestError((await res.text()).trim() || `request failed with status ${res.status}`, res.status);
+  }
   return res;
 }
 

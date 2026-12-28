@@ -11,6 +11,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/occamist/nawa/dockertest"
+	"github.com/occamist/nawa/stacks"
 )
 
 func TestCStatusToCode(t *testing.T) {
@@ -27,6 +28,23 @@ func TestCStatusToCode(t *testing.T) {
 	for name, tt := range tests {
 		if got := cstatusToCode(tt.err); got != tt.want {
 			t.Errorf("%s: want status = %d, got status = %d", name, tt.want, got)
+		}
+	}
+}
+
+func TestStackMessage(t *testing.T) {
+	inner := errors.New("constraint failed: UNIQUE constraint failed: stacks.name (1555)")
+	tests := map[string]struct {
+		err  error
+		want string
+	}{
+		"known":       {fmt.Errorf("transaction failed: %w: %w", stacks.ErrExists, inner), stacks.ErrExists.Error()},
+		"bad request": {fmt.Errorf("line 2: %w", stacks.ErrInvalidEnv), "line 2: invalid env"},
+		"other":       {fmt.Errorf("failed to insert: %w", inner), "see the server log"},
+	}
+	for name, tt := range tests {
+		if got := stackMessage(tt.err); got != tt.want {
+			t.Errorf("%s: want %q, got %q", name, tt.want, got)
 		}
 	}
 }

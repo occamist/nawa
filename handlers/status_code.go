@@ -36,3 +36,19 @@ func stackStatusCode(err error) int {
 		return http.StatusInternalServerError
 	}
 }
+
+// stackMessage is what the client is told. The rest of err describes nawa's internals, which are only logged.
+func stackMessage(err error) string {
+	if stackStatusCode(err) == http.StatusBadRequest {
+		return err.Error() // says what to fix in the name, YAML or env
+	}
+	for _, known := range []error{
+		stacks.ErrExists, stacks.ErrStale, stacks.ErrStaleGlobalEnv,
+		stacks.ErrStackNotFound, stacks.ErrStackVersionNotFound,
+	} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return "see the server log"
+}

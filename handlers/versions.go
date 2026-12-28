@@ -22,7 +22,7 @@ func ListStackVersions(catalog *stacks.Catalog) http.HandlerFunc {
 		list, err := catalog.Versions(r.Context(), r.PathValue("name"))
 		if err != nil {
 			slog.Error("list stack versions", "err", err)
-			http.Error(w, "failed to list stack versions: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to list stack versions: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		summaries := make([]stackVersionSummary, 0, len(list))
@@ -49,7 +49,7 @@ func ReadStackVersion(catalog *stacks.Catalog) http.HandlerFunc {
 		v, err := catalog.Version(r.Context(), r.PathValue("name"), r.PathValue("version"))
 		if err != nil {
 			slog.Error("read stack version", "err", err)
-			http.Error(w, "failed to read stack version: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read stack version: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		detail := stackVersionDetail{Version: v.ID, CreatedAt: v.CreatedAt, RestoredFrom: v.RestoredFrom, ComposeFileText: v.Compose}
@@ -90,19 +90,19 @@ func RestoreStackVersion(catalog *stacks.Catalog) http.HandlerFunc {
 		v, err := catalog.Version(ctx, name, id)
 		if err != nil {
 			slog.Error("read stack version", "err", err)
-			http.Error(w, "failed to read stack version: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read stack version: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		current, err := catalog.Read(ctx, name)
 		if err != nil {
 			slog.Error("read stack", "err", err)
-			http.Error(w, "failed to read stack: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read stack: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		missing, err := catalog.Validate(ctx, name, v.Compose, current.Env)
 		if err != nil {
 			slog.Error("validate stack", "err", err)
-			message := "failed to validate stack: " + err.Error()
+			message := "failed to validate stack: " + stackMessage(err)
 			// compose's output can quote env values, so it is only sent to the user, never logged
 			if refused, ok := errors.AsType[*stacks.ComposeError](err); ok {
 				message += "\n" + refused.Output
@@ -113,7 +113,7 @@ func RestoreStackVersion(catalog *stacks.Catalog) http.HandlerFunc {
 		s, err := catalog.Restore(ctx, name, id, req.ContentHash)
 		if err != nil {
 			slog.Error("restore stack version", "err", err)
-			http.Error(w, "failed to restore stack version: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to restore stack version: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		saved := restoreStackResponse{Version: s.Version, ContentHash: s.ContentHash, MissingVariables: append([]string{}, missing...)}

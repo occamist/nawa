@@ -189,7 +189,8 @@ func TestStacks_Rejects(t *testing.T) {
 		{"env", "POST", "/stacks", createStackRequest{Name: "db", ComposeFileText: testCompose, EnvFileText: `A="open`}, 400, "line 1"},
 		{"reserved key", "POST", "/stacks", createStackRequest{Name: "db", ComposeFileText: testCompose, EnvFileText: "PATH=/x"}, 400, "PATH"},
 		{"tilde", "POST", "/stacks", createStackRequest{Name: "db", ComposeFileText: testCompose + "    volumes: ['~/d:/d']\n"}, 400, "full path"},
-		{"exists", "POST", "/stacks", valid, 409, "already exists"},
+		// nothing about the database follows
+		{"exists", "POST", "/stacks", valid, 409, "failed to create stack: stack already exists\n"},
 		{"other project", "POST", "/stacks", createStackRequest{Name: "taken", ComposeFileText: testCompose}, 409, "outside nawa"},
 		{"read by a bad name", "GET", "/stacks/Web", nil, 400, "lowercase"},
 		{"delete by a bad name", "DELETE", "/stacks/Web", nil, 400, "lowercase"},

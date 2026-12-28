@@ -24,7 +24,7 @@ func ListStacks(catalog *stacks.Catalog) http.HandlerFunc {
 		list, err := catalog.List(r.Context())
 		if err != nil {
 			slog.Error("list stacks", "err", err)
-			http.Error(w, "failed to list stacks: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to list stacks: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		summaries := make([]stackSummary, 0, len(list))
@@ -53,13 +53,13 @@ func ReadStack(catalog *stacks.Catalog) http.HandlerFunc {
 		s, err := catalog.Read(ctx, r.PathValue("name"))
 		if err != nil {
 			slog.Error("read stack", "err", err)
-			http.Error(w, "failed to read stack: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read stack: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		global, _, err := catalog.ReadGlobalEnv(ctx)
 		if err != nil {
 			slog.Error("read global env", "err", err)
-			http.Error(w, "failed to read global env: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read global env: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		detail := stackDetail{
@@ -114,7 +114,7 @@ func CreateStack(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 		missing, err := catalog.Validate(ctx, req.Name, req.ComposeFileText, req.EnvFileText)
 		if err != nil {
 			slog.Error("validate stack", "err", err)
-			message := "failed to validate stack: " + err.Error()
+			message := "failed to validate stack: " + stackMessage(err)
 			// compose's output can quote env values, so it is only sent to the user, never logged
 			if refused, ok := errors.AsType[*stacks.ComposeError](err); ok {
 				message += "\n" + refused.Output
@@ -140,7 +140,7 @@ func CreateStack(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 				message = fmt.Sprintf("a compose project %q outside nawa already has containers: choose another name, or remove them", req.Name)
 			case err != nil:
 				slog.Error("read stack", "err", err)
-				http.Error(w, "failed to read stack: "+err.Error(), stackStatusCode(err))
+				http.Error(w, "failed to read stack: "+stackMessage(err), stackStatusCode(err))
 				return
 			}
 			http.Error(w, message, http.StatusConflict)
@@ -149,7 +149,7 @@ func CreateStack(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 		s, err := catalog.Create(ctx, req.Name, req.ComposeFileText, req.EnvFileText)
 		if err != nil {
 			slog.Error("create stack", "err", err)
-			http.Error(w, "failed to create stack: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to create stack: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		saved := createStackResponse{Version: s.Version, ContentHash: s.ContentHash, MissingVariables: append([]string{}, missing...)}
@@ -192,7 +192,7 @@ func UpdateStack(catalog *stacks.Catalog) http.HandlerFunc {
 		missing, err := catalog.Validate(ctx, name, req.ComposeFileText, req.EnvFileText)
 		if err != nil {
 			slog.Error("validate stack", "err", err)
-			message := "failed to validate stack: " + err.Error()
+			message := "failed to validate stack: " + stackMessage(err)
 			// compose's output can quote env values, so it is only sent to the user, never logged
 			if refused, ok := errors.AsType[*stacks.ComposeError](err); ok {
 				message += "\n" + refused.Output
@@ -203,7 +203,7 @@ func UpdateStack(catalog *stacks.Catalog) http.HandlerFunc {
 		s, err := catalog.Update(ctx, name, req.ComposeFileText, req.EnvFileText, req.ContentHash)
 		if err != nil {
 			slog.Error("update stack", "err", err)
-			http.Error(w, "failed to update stack: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to update stack: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		saved := updateStackResponse{Version: s.Version, ContentHash: s.ContentHash, MissingVariables: append([]string{}, missing...)}
@@ -219,7 +219,7 @@ func DeleteStack(catalog *stacks.Catalog) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := catalog.Delete(r.Context(), r.PathValue("name")); err != nil {
 			slog.Error("delete stack", "err", err)
-			http.Error(w, "failed to delete stack: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to delete stack: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

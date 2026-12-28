@@ -19,7 +19,7 @@ func ReadGlobalEnv(catalog *stacks.Catalog) http.HandlerFunc {
 		env, contentHash, err := catalog.ReadGlobalEnv(r.Context())
 		if err != nil {
 			slog.Error("read global env", "err", err)
-			http.Error(w, "failed to read global env: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to read global env: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 
@@ -46,7 +46,7 @@ func WriteGlobalEnv(catalog *stacks.Catalog) http.HandlerFunc {
 		contentHash, err := catalog.WriteGlobalEnv(r.Context(), req.EnvFileText, req.ContentHash)
 		if err != nil {
 			slog.Error("write global env", "err", err)
-			http.Error(w, "failed to write global env: "+err.Error(), stackStatusCode(err))
+			http.Error(w, "failed to write global env: "+stackMessage(err), stackStatusCode(err))
 			return
 		}
 
