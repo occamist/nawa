@@ -46,7 +46,11 @@ func TestStackMessage(t *testing.T) {
 		},
 		"unusable": {fmt.Errorf("%w: %w", stacks.ErrUnusableFile, inner), stacks.ErrUnusableFile.Error()},
 		"link":     {stacks.ErrLinkedFolder, stacks.ErrLinkedFolder.Error()},
-		"other":    {fmt.Errorf("failed to insert: %w", inner), "see the server log"},
+		"teardown": {
+			fmt.Errorf("%w: %w", &stacks.TeardownError{Output: "boom"}, inner),
+			"its containers couldn't be torn down, so the stack is kept",
+		},
+		"other": {fmt.Errorf("failed to insert: %w", inner), "see the server log"},
 	}
 	for name, tt := range tests {
 		if got := stackMessage(tt.err); got != tt.want {

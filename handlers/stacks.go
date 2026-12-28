@@ -249,11 +249,24 @@ func UpdateStack(catalog *stacks.Catalog) http.HandlerFunc {
 	}
 }
 
-func DeleteStack(catalog *stacks.Catalog) http.HandlerFunc {
+func DeleteStack(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := catalog.Delete(r.Context(), r.PathValue("name")); err != nil {
+		name := r.PathValue("name")
+		projectDirs, err := composeProjectDirs(r.Context(), dc, name)
+		if err != nil {
+			slog.Error("delete stack", "stack", name, "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := catalog.Delete(r.Context(), name, projectDirs); err != nil {
 			slog.Error("delete stack", "err", err)
-			http.Error(w, "failed to delete stack: "+stackMessage(err), stackStatusCode(err))
+			message := "failed to delete stack: " + stackMessage(err)
+			// compose's output is only sent to the user, never logged
+			if failed, ok := errors.AsType[*stacks.TeardownError](err); ok {
+				w.Header().Set("Cache-Control", "no-store")
+				message += "\n" + failed.Output
+			}
+			http.Error(w, message, stackStatusCode(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

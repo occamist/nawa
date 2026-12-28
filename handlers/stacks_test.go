@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -56,7 +57,11 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog, string) {
 	mux.HandleFunc("POST /stacks/sync", SyncStacks(catalog))
 	mux.HandleFunc("GET /stacks/{name}", ReadStack(catalog))
 	mux.HandleFunc("PUT /stacks/{name}", UpdateStack(catalog))
-	mux.HandleFunc("DELETE /stacks/{name}", DeleteStack(catalog))
+	mux.HandleFunc("DELETE /stacks/{name}", DeleteStack(catalog, dc))
+	mux.HandleFunc("POST /stacks/{name}/deploy", DeployStack(catalog, dc, time.Minute, time.Minute))
+	mux.HandleFunc("POST /stacks/{name}/stop", StopStack(catalog, dc, time.Minute, time.Minute))
+	mux.HandleFunc("POST /stacks/{name}/restart", RestartStack(catalog, dc, time.Minute, time.Minute))
+	mux.HandleFunc("POST /stacks/{name}/teardown", TeardownStack(catalog, dc, time.Minute, time.Minute))
 	mux.HandleFunc("GET /stacks/{name}/versions", ListStackVersions(catalog))
 	mux.HandleFunc("GET /stacks/{name}/versions/{version}", ReadStackVersion(catalog))
 	mux.HandleFunc("POST /stacks/{name}/versions/{version}/restore", RestoreStackVersion(catalog))

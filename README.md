@@ -32,7 +32,7 @@ All configuration is via environment variables.
 | `COOKIE_NAME`    | no       | `nawa_token`       | Name of the session cookie                                                  |
 | `COOKIE_SECURE`  | no       | `false`            | Set to `true` when served over HTTPS, a warning is logged when it is `false`|
 
-Behind a reverse proxy, or inside a container where the proxy reaches it over the network, set `HOST=0.0.0.0` and `COOKIE_SECURE=true`.
+Behind a reverse proxy, or inside a container where the proxy reaches it over the network, set `HOST=0.0.0.0` and `COOKIE_SECURE=true`. The proxy must pass the `Host` header through, as Traefik does by default.
 
 ## Compose stacks
 

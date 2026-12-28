@@ -165,7 +165,7 @@ func TestSync_UnusableFile(t *testing.T) {
 	if ids, _ := history(t, c); len(ids) != 1 {
 		t.Errorf("want the history to be readable, got %d versions", len(ids))
 	}
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Errorf("Delete() error = %v", err)
 	}
 }
@@ -206,7 +206,7 @@ func TestDelete_DroppedStack(t *testing.T) {
 		t.Fatalf("want web, got %q", got)
 	}
 
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if got := listNames(t, c); got != "" {
@@ -226,7 +226,7 @@ func TestDelete_FileStays(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // so that it can be removed
 
-	if err := c.Delete(t.Context(), "web"); !errors.Is(err, os.ErrPermission) {
+	if err := c.Delete(t.Context(), "web", nil); !errors.Is(err, os.ErrPermission) {
 		t.Errorf("Delete(): want os.ErrPermission, got %v", err)
 	}
 	// nothing is lost, so the next sync has nothing to add back

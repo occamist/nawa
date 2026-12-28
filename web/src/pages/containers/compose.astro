@@ -39,8 +39,8 @@ import AppLayout from "@layouts/AppLayout.astro";
                         <span class="stack-view__file">compose.yaml</span>
                         <div class="stack-view__actions">
                             <span id="stack-unsaved" class="stack-view__unsaved" hidden>Unsaved changes</span>
-                            <button id="save-btn" class="btn btn--primary stack-view__save" type="button" title="Ctrl+S">Save</button>
-                            <button id="delete-btn" class="btn btn--danger" type="button">Delete</button>
+                            <button id="save-btn" class="btn btn--action btn--action-logs stack-view__save" type="button" title="Ctrl+S">Save</button>
+                            <button id="delete-btn" class="btn btn--danger-solid stack-view__delete" type="button">Remove</button>
                         </div>
                     </div>
                     <div id="save-error" class="save-error" role="alert" hidden>
@@ -246,20 +246,22 @@ import AppLayout from "@layouts/AppLayout.astro";
     deleteBtn.addEventListener("click", () => {
         const name = draft?.name;
         if (!name) return;
-        const message = `"${name}" will be deleted with its version history and env. This action cannot be undone.`;
+        const message = `"${name}" will be torn down, then removed with its version history and env. Volumes are kept. This action cannot be undone.`;
         document.dispatchEvent(
-            new CustomEvent("modal:open", { detail: { id: name, title: "Delete stack?", confirmLabel: "Delete", message } }),
+            new CustomEvent("modal:open", { detail: { id: name, title: "Remove stack?", confirmLabel: "Remove", message } }),
         );
     });
     document.addEventListener("modal:confirm", async (e: Event) => {
         const { id: name } = (e as CustomEvent<{ id: string }>).detail;
         busy = true;
         refresh();
+        deleteBtn.textContent = "Removing…";
         try {
             if (!(await deleteStack(name))) return;
             leaving = true;
             window.location.replace("/containers/compose");
         } catch (err: any) {
+            deleteBtn.textContent = "Remove";
             toast.error(err.message);
         } finally {
             busy = false;
@@ -465,8 +467,11 @@ import AppLayout from "@layouts/AppLayout.astro";
             font-size: 12px;
         }
 
-        &__save {
+        // one size for both, whatever their button styles say
+        &__save,
+        &__delete {
             width: auto;
+            height: auto;
             padding: 5px 18px;
             font-size: 13px;
         }

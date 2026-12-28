@@ -65,7 +65,10 @@ func (s *Store) WithTx(ctx context.Context, fn func(tx *Tx) error) (err error) {
 	tx := &Tx{tx: sqlTx}
 	committed := false
 	defer func() {
-		_ = sqlTx.Rollback() // ErrTxDone after a commit
+		// ErrTxDone is expected: Commit ends the transaction, even when it fails
+		if rbErr := sqlTx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback: %w", rbErr))
+		}
 		if !committed {
 			for _, undo := range tx.undo {
 				err = errors.Join(err, undo())

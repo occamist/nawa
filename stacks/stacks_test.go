@@ -172,7 +172,7 @@ func TestCreate_Name(t *testing.T) {
 		if _, err := c.Read(t.Context(), name); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("Read(%q): want ErrInvalidName, got %v", name, err)
 		}
-		if err := c.Delete(t.Context(), name); !errors.Is(err, ErrInvalidName) {
+		if err := c.Delete(t.Context(), name, nil); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("Delete(%q): want ErrInvalidName, got %v", name, err)
 		}
 	}
@@ -392,13 +392,13 @@ func TestDelete(t *testing.T) {
 	mustCreate(t, c, "web", composeV1, "A=1")
 	deleted := mustRead(t, c, "web")
 
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(c.dir, "web")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("want the empty stack dir to be removed, got %v", err)
 	}
-	if err := c.Delete(t.Context(), "web"); !errors.Is(err, ErrStackNotFound) {
+	if err := c.Delete(t.Context(), "web", nil); !errors.Is(err, ErrStackNotFound) {
 		t.Errorf("Delete() again: want ErrStackNotFound, got %v", err)
 	}
 	// the name is free again, with nothing left over from before
@@ -419,7 +419,7 @@ func TestDelete_KeepsOtherFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if _, err := os.Stat(data); err != nil {

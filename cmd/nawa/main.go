@@ -151,7 +151,7 @@ func run() error {
 			protected.HandleFunc("POST /stacks/sync", handlers.SyncStacks(catalog))
 			protected.HandleFunc("GET /stacks/{name}", handlers.ReadStack(catalog))
 			protected.HandleFunc("PUT /stacks/{name}", handlers.UpdateStack(catalog))
-			protected.HandleFunc("DELETE /stacks/{name}", handlers.DeleteStack(catalog))
+			protected.HandleFunc("DELETE /stacks/{name}", handlers.DeleteStack(catalog, dc))
 			protected.HandleFunc("GET /stacks/{name}/versions", handlers.ListStackVersions(catalog))
 			protected.HandleFunc("GET /stacks/{name}/versions/{version}", handlers.ReadStackVersion(catalog))
 			protected.HandleFunc("POST /stacks/{name}/versions/{version}/restore", handlers.RestoreStackVersion(catalog))
@@ -169,13 +169,17 @@ func run() error {
 			streaming.Use(authMW) // no timeout middleware, connections are meant to stay open
 			streaming.HandleFunc("GET /containers/{id}/logs", handlers.StreamContainerLogs(dc, keepAlive))
 			streaming.HandleFunc("GET /host/stats", handlers.StreamHostStats(sampler))
+			streaming.HandleFunc("POST /stacks/{name}/deploy", handlers.DeployStack(catalog, dc, requestTimeout, keepAlive))
+			streaming.HandleFunc("POST /stacks/{name}/stop", handlers.StopStack(catalog, dc, requestTimeout, keepAlive))
+			streaming.HandleFunc("POST /stacks/{name}/restart", handlers.RestartStack(catalog, dc, requestTimeout, keepAlive))
+			streaming.HandleFunc("POST /stacks/{name}/teardown", handlers.TeardownStack(catalog, dc, requestTimeout, keepAlive))
 		})
 	})
 
 	addr := net.JoinHostPort(cfg.Host, cfg.Port)
 	srv := &http.Server{
 		Addr:        addr,
-		Handler:     mux,
+		Handler:     http.NewCrossOriginProtection().Handler(mux),
 		ReadTimeout: requestTimeout,
 		IdleTimeout: idleTimeout,
 	}

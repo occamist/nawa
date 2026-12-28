@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/docker/docker/client"
 	"golang.org/x/sys/unix"
 )
 
@@ -93,14 +94,17 @@ func composeCommand(ctx context.Context, dir, name string, env EnvValues, args .
 
 	all := append([]string{"compose", "--project-name", name, "--project-directory", dir, "--env-file", "/proc/self/fd/3"}, args...)
 	cmd = exec.CommandContext(ctx, "docker", all...) //nolint:gosec // no shell, and the name is checked by the caller
+	cmd.Dir = dir                                    // so that no compose file of nawa's own folder is picked up
 	cmd.ExtraFiles = files
 	cmd.WaitDelay = 10 * time.Second
 	// none of nawa's secrets, and no HOME, so that ${HOME} is for the user to set
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"DOCKER_CONFIG=" + cmp.Or(os.Getenv("DOCKER_CONFIG"), filepath.Join(os.Getenv("HOME"), ".docker")),
+		// the daemon that nawa's own client uses, whatever docker context is selected
+		"DOCKER_HOST=" + cmp.Or(os.Getenv("DOCKER_HOST"), client.DefaultDockerHost),
 	}
-	for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION"} {
+	for _, key := range []string{"DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_API_VERSION"} {
 		if value, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
@@ -139,6 +143,11 @@ func (c *Catalog) Validate(ctx context.Context, name, compose, env string) (miss
 		return nil, err
 	}
 
+	release, err := c.claim(name)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -157,14 +166,22 @@ func (c *Catalog) Validate(ctx context.Context, name, compose, env string) (miss
 		}()
 	}
 
+	// compose refuses some good files when variables are blank, so don't fill them in
+	if err := c.checkComposeValues(ctx, name, compose, values, len(missing) == 0); err != nil {
+		return nil, err
+	}
+	return missing, nil
+}
+
+// checkComposeValues has docker compose check the YAML, in the folder of the stack, which must exist.
+func (c *Catalog) checkComposeValues(ctx context.Context, name, compose string, env EnvValues, interpolate bool) error {
 	args := []string{"--file", "-", "config", "--quiet"}
-	if len(missing) > 0 {
-		// compose refuses some good files when variables are blank, so don't fill them in
+	if !interpolate {
 		args = append(args, "--no-interpolate")
 	}
-	cmd, cleanup, err := composeCommand(ctx, dir, name, values, args...)
+	cmd, cleanup, err := composeCommand(ctx, filepath.Join(c.dir, name), name, env, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer cleanup()
 	var output bytes.Buffer
@@ -173,14 +190,14 @@ func (c *Catalog) Validate(ctx context.Context, name, compose, env string) (miss
 
 	err = cmd.Run()
 	if _, refused := errors.AsType[*exec.ExitError](err); refused && ctx.Err() == nil {
-		return nil, fmt.Errorf("failed to validate stack(%q): %w", name, &ComposeError{Output: output.String()})
+		return fmt.Errorf("failed to validate stack(%q): %w", name, &ComposeError{Output: output.String()})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to run docker compose for stack(%q): %w", name, errors.Join(ctx.Err(), err))
+		return fmt.Errorf("failed to run docker compose for stack(%q): %w", name, errors.Join(ctx.Err(), err))
 	}
 	// compose only warns, and would then use a folder literally named ~
 	if strings.Contains(output.String(), "cannot expand '~'") {
-		return nil, fmt.Errorf("failed to validate stack(%q): %w: %w", name, ErrInvalidCompose, ErrTildePath)
+		return fmt.Errorf("failed to validate stack(%q): %w: %w", name, ErrInvalidCompose, ErrTildePath)
 	}
-	return missing, nil
+	return nil
 }

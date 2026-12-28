@@ -9,9 +9,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/docker/docker/client"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -92,6 +94,21 @@ func TestComposeCommand_ProcessEnv(t *testing.T) {
 	got := environmentOf(t, EnvValues{}, compose)
 	if diff := cmp.Diff(map[string]string{"J": "", "E": "", "H": ""}, got); diff != "" {
 		t.Errorf("want nothing from nawa's env (-want +got):\n%s", diff)
+	}
+}
+
+func TestComposeCommand_SameDaemon(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "elsewhere")
+
+	cmd, cleanup, err := composeCommand(t.Context(), t.TempDir(), "web", EnvValues{}, "config")
+	if err != nil {
+		t.Fatalf("composeCommand() error = %v", err)
+	}
+	t.Cleanup(cleanup)
+
+	if !slices.Contains(cmd.Env, "DOCKER_HOST="+client.DefaultDockerHost) {
+		t.Errorf("want the default daemon, got %v", cmd.Env)
 	}
 }
 
@@ -186,7 +203,7 @@ func TestValidate_ExistingStack(t *testing.T) {
 		}
 	}
 
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(c.dir, "web")); !errors.Is(err, os.ErrNotExist) {
@@ -207,7 +224,7 @@ func TestValidate_FileInTheWay(t *testing.T) {
 	if !ok || blocked.File != "web/.env" || !errors.Is(err, os.ErrExist) {
 		t.Errorf("want web/.env to be in the way, got %v", err)
 	}
-	if err := c.Delete(t.Context(), "web"); err != nil {
+	if err := c.Delete(t.Context(), "web", nil); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if got, err := os.ReadFile(mine); err != nil || string(got) != "A=mine" { //nolint:gosec // a path made above

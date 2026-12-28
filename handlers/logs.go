@@ -15,6 +15,9 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
+// the longest line that a stream passes on
+const maxLineBytes = 10 * 1024 * 1024
+
 // StreamContainerLogs streams a container's logs as Server-Sent Events. A stream that stays quiet for
 // keepAliveInterval gets a keep-alive comment, so proxies with an idle timeout don't close it.
 func StreamContainerLogs(dc *client.Client, keepAliveInterval time.Duration) http.HandlerFunc {
@@ -100,9 +103,8 @@ func StreamContainerLogs(dc *client.Client, keepAliveInterval time.Duration) htt
 		lines := make(chan string)
 		go func() {
 			defer close(lines)
-			const TenMB = 10 * 1024 * 1024
 			scanner := bufio.NewScanner(pipeReader)
-			scanner.Buffer(make([]byte, bufio.MaxScanTokenSize), TenMB)
+			scanner.Buffer(make([]byte, bufio.MaxScanTokenSize), maxLineBytes)
 			for scanner.Scan() {
 				select {
 				case lines <- strings.ReplaceAll(scanner.Text(), "\r", ""):

@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -46,7 +48,9 @@ func makeDir(dir string) error {
 type Catalog struct {
 	db     *store.Store
 	cipher *secrets.Cipher
-	dir    string // must be absolute dir path
+	// the names of the stacks that have a compose command in their folder
+	running sync.Map
+	dir     string // must be absolute dir path
 
 	mu sync.Mutex // guards the files. A transaction can't, as cancelling its context ends it early
 }
@@ -319,16 +323,49 @@ func (c *Catalog) removeFile(name string) error {
 	return nil
 }
 
-// Delete removes a stack with its history and env. Other files in its folder are kept, as they
-// may be data of its containers.
-func (c *Catalog) Delete(ctx context.Context, name string) error {
+// TeardownError is compose down failing before a stack is removed. As in ComposeError, its Output
+// is left out of the message.
+type TeardownError struct{ Output string }
+
+func (e *TeardownError) Error() string {
+	return "its containers couldn't be torn down, so the stack is kept"
+}
+
+// Delete removes a stack with its history and env, after compose down on the containers that nawa
+// deployed for it. See claimProject for projectDirs. Volumes are kept, as are other files in its
+// folder, which may be data of its containers.
+func (c *Catalog) Delete(ctx context.Context, name string, projectDirs []string) error {
 	if !validName.MatchString(name) {
 		return ErrInvalidName
 	}
+	// removing the files under a running command would leave containers behind
+	release, err := c.claim(name)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// a project of this name that is all someone else's stays, and doesn't keep the stack
+	if dir := filepath.Join(c.dir, name); slices.Contains(projectDirs, dir) {
+		// compose down would remove the other project's containers too
+		if slices.ContainsFunc(projectDirs, func(other string) bool { return other != dir }) {
+			return ErrOtherProject
+		}
+		down, err := c.newContainerAction(ctx, name, func() {}, "down", "--remove-orphans")
+		if err != nil {
+			return err
+		}
+		var output bytes.Buffer
+		if err := down(&output); err != nil {
+			return fmt.Errorf("%w: %w", &TeardownError{Output: output.String()}, err)
+		}
+		// compose down outlives the request, so removing the stack does too
+		ctx = context.WithoutCancel(ctx)
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
+	err = c.db.WithTx(ctx, func(tx *store.Tx) error {
 		deleted, err := tx.DeleteStack(ctx, name)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStackNotFound
