@@ -227,11 +227,21 @@ func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash st
 	return nil
 }
 
-// removeFile removes compose.yaml, and the folder if nothing else is left in it.
+// removeFile removes compose.yaml and the env links, and the folder if nothing else is left in it.
 func (c *Catalog) removeFile(name string) error {
 	dir := filepath.Join(c.dir, name)
 	if err := os.Remove(filepath.Join(dir, composeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to remove compose file for stack(%q): %w", name, err)
+	}
+	for link, target := range envLinks {
+		path := filepath.Join(dir, link)
+		// anything else by that name is the user's
+		if got, err := os.Readlink(path); err != nil || got != target {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("failed to remove env link for stack(%q): %w", name, err)
+		}
 	}
 	left, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) || len(left) > 0 {
