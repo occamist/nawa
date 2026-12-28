@@ -167,13 +167,13 @@ type Stack struct {
 	Env string
 }
 
-var ErrStackVersionNotFound = errors.New("stack version not found")
+var ErrStackNotFound = errors.New("stack not found")
 
 // read returns a stack, and its latest version to add the next one after.
 func (c *Catalog) read(ctx context.Context, tx *store.Tx, name string) (Stack, store.StackVersion, error) {
-	latest, err := tx.LatestStackVersion(ctx, name)
+	latest, err := tx.QueryLatestStackVersion(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Stack{}, latest, ErrStackVersionNotFound
+		return Stack{}, latest, ErrStackNotFound
 	}
 	if err != nil {
 		return Stack{}, latest, fmt.Errorf("failed to query latest version for stack(%q): %w", name, err)
@@ -208,7 +208,11 @@ var ErrStale = errors.New("stack was changed since it was loaded")
 func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash string) (Stack, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.save(ctx, name, compose, env, contentHash, "")
+}
 
+// save is Update and Restore, whose callers hold mu.
+func (c *Catalog) save(ctx context.Context, name, compose, env, contentHash, restoredFrom string) (Stack, error) {
 	var updated Stack
 	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
 		s, last, err := c.read(ctx, tx, name)
@@ -220,6 +224,7 @@ func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash st
 		}
 		if compose != s.Compose {
 			last = newStackVersion(name, last, compose)
+			last.RestoredFrom = restoredFrom
 			if err := tx.InsertStackVersion(ctx, name, last); err != nil {
 				return fmt.Errorf("failed to add new version for stack(%q): %w", name, err)
 			}
@@ -276,8 +281,6 @@ func (c *Catalog) removeFile(name string) error {
 	}
 	return nil
 }
-
-var ErrStackNotFound = errors.New("stack not found")
 
 // Delete removes a stack with its history and env. Other files in its folder are kept, as they
 // may be data of its containers.

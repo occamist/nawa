@@ -54,6 +54,9 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog) {
 	mux.HandleFunc("GET /stacks/{name}", ReadStack(catalog))
 	mux.HandleFunc("PUT /stacks/{name}", UpdateStack(catalog))
 	mux.HandleFunc("DELETE /stacks/{name}", DeleteStack(catalog))
+	mux.HandleFunc("GET /stacks/{name}/versions", ListStackVersions(catalog))
+	mux.HandleFunc("GET /stacks/{name}/versions/{version}", ReadStackVersion(catalog))
+	mux.HandleFunc("POST /stacks/{name}/versions/{version}/restore", RestoreStackVersion(catalog))
 	mux.HandleFunc("GET /envs/global", ReadGlobalEnv(catalog))
 	mux.HandleFunc("PUT /envs/global", WriteGlobalEnv(catalog))
 	return mux, catalog

@@ -134,8 +134,14 @@ func CreateStack(catalog *stacks.Catalog, dc *client.Client) http.HandlerFunc {
 		}
 		if len(others) > 0 {
 			message := fmt.Sprintf("stack %q already exists in nawa: edit it, or choose another name", req.Name)
-			if _, err := catalog.Read(ctx, req.Name); errors.Is(err, stacks.ErrStackVersionNotFound) {
+			_, err := catalog.Read(ctx, req.Name)
+			switch {
+			case errors.Is(err, stacks.ErrStackNotFound):
 				message = fmt.Sprintf("a compose project %q outside nawa already has containers: choose another name, or remove them", req.Name)
+			case err != nil:
+				slog.Error("read stack", "err", err)
+				http.Error(w, "failed to read stack: "+err.Error(), stackStatusCode(err))
+				return
 			}
 			http.Error(w, message, http.StatusConflict)
 			return

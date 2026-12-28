@@ -169,7 +169,7 @@ func TestCreate_FileInTheWay(t *testing.T) {
 		t.Errorf("want ErrExists, got %v", err)
 	}
 	checkFile(t, c, "mine")
-	if _, err := c.Read(t.Context(), "web"); !errors.Is(err, ErrStackVersionNotFound) {
+	if _, err := c.Read(t.Context(), "web"); !errors.Is(err, ErrStackNotFound) {
 		t.Errorf("want no stack to be added, got %v", err)
 	}
 }
@@ -186,7 +186,7 @@ func TestCreate_WriteFails(t *testing.T) {
 	if errors.Is(err, ErrExists) || !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("want ENOTDIR without ErrExists, got %v", err)
 	}
-	if _, err := c.Read(t.Context(), "web"); !errors.Is(err, ErrStackVersionNotFound) {
+	if _, err := c.Read(t.Context(), "web"); !errors.Is(err, ErrStackNotFound) {
 		t.Errorf("want no stack to be added, got %v", err)
 	}
 }
@@ -269,8 +269,8 @@ func TestUpdate_ErrStale(t *testing.T) {
 	}
 	checkStack(t, c, Stack{Name: "web", Compose: composeV1, Env: "A=2"})
 	checkFile(t, c, composeV1)
-	if _, err := c.Update(t.Context(), "none", composeV1, "", loaded); !errors.Is(err, ErrStackVersionNotFound) {
-		t.Errorf("want ErrStackVersionNotFound, got %v", err)
+	if _, err := c.Update(t.Context(), "none", composeV1, "", loaded); !errors.Is(err, ErrStackNotFound) {
+		t.Errorf("want ErrStackNotFound, got %v", err)
 	}
 }
 
