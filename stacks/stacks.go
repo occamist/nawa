@@ -95,23 +95,28 @@ var (
 	ErrInvalidName = errors.New("stack name must be 1 to 64 lowercase letters, digits, - or _, starting with a letter or digit")
 )
 
-// Create adds a stack. It refuses to overwrite a compose.yaml that is already in the folder.
-func (c *Catalog) Create(ctx context.Context, name, compose, env string) error {
+// newContentHash is the hash that Update compares. The length marks where the YAML ends.
+func newContentHash(compose, env string) string {
+	return sha256Hex(fmt.Sprintf("%d\n%s%s", len(compose), compose, env))
+}
+
+// Create adds a stack and returns it. It refuses to overwrite a compose.yaml that is already in the folder.
+func (c *Catalog) Create(ctx context.Context, name, compose, env string) (Stack, error) {
 	if !validName.MatchString(name) {
-		return ErrInvalidName
+		return Stack{}, ErrInvalidName
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	path := filepath.Join(c.dir, name, composeFile)
-	wrote := false
+	first := newStackVersion(name, store.StackVersion{}, compose)
 	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
 		if err := tx.InsertStack(ctx, name); errors.Is(err, store.ErrDuplicateStack) {
 			return fmt.Errorf("%w: %w", ErrExists, err)
 		} else if err != nil {
 			return fmt.Errorf("failed to add row for stack(%q): %w", name, err)
 		}
-		if err := tx.InsertStackVersion(ctx, name, newStackVersion(name, store.StackVersion{}, compose)); err != nil {
+		if err := tx.InsertStackVersion(ctx, name, first); err != nil {
 			return fmt.Errorf("failed to add first version for stack(%q): %w", name, err)
 		}
 		if err := c.writeEnv(ctx, tx, name, env); err != nil {
@@ -125,16 +130,18 @@ func (c *Catalog) Create(ctx context.Context, name, compose, env string) error {
 		if err := c.writeFile(name, compose); err != nil {
 			return err
 		}
-		wrote = true
+		tx.OnRollback(func() error {
+			if err := os.Remove(path); err != nil {
+				return fmt.Errorf("failed to remove compose file for stack(%q): %w", name, err)
+			}
+			return nil
+		})
 		return nil
 	})
 	if err != nil {
-		if wrote {
-			_ = os.Remove(path)
-		}
-		return fmt.Errorf("transaction on stack(%q) failed: %w", name, err)
+		return Stack{}, fmt.Errorf("transaction on stack(%q) failed: %w", name, err)
 	}
-	return nil
+	return Stack{Name: name, Version: first.ID, ContentHash: newContentHash(compose, env), Compose: compose, Env: env}, nil
 }
 
 // List returns every stack, ordered by name.
@@ -175,12 +182,14 @@ func (c *Catalog) read(ctx context.Context, tx *store.Tx, name string) (Stack, s
 	if err != nil {
 		return Stack{}, latest, err
 	}
-	contentHash := sha256Hex(fmt.Sprintf("%d\n%s%s", len(latest.Compose), latest.Compose, env))
-	s := Stack{Name: name, Version: latest.ID, ContentHash: contentHash, Compose: latest.Compose, Env: env}
+	s := Stack{Name: name, Version: latest.ID, ContentHash: newContentHash(latest.Compose, env), Compose: latest.Compose, Env: env}
 	return s, latest, nil
 }
 
 func (c *Catalog) Read(ctx context.Context, name string) (Stack, error) {
+	if !validName.MatchString(name) {
+		return Stack{}, ErrInvalidName
+	}
 	var s Stack
 	err := c.db.WithTx(ctx, func(tx *store.Tx) (err error) {
 		s, _, err = c.read(ctx, tx, name)
@@ -195,11 +204,12 @@ func (c *Catalog) Read(ctx context.Context, name string) (Stack, error) {
 var ErrStale = errors.New("stack was changed since it was loaded")
 
 // Update replaces the YAML and env of a stack, and makes a new version if the YAML differs.
-// contentHash is the one of the stack the caller loaded.
-func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash string) error {
+// contentHash is the one of the stack the caller loaded. It returns the stack as it was written.
+func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash string) (Stack, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	var updated Stack
 	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
 		s, last, err := c.read(ctx, tx, name)
 		if err != nil {
@@ -209,7 +219,8 @@ func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash st
 			return ErrStale
 		}
 		if compose != s.Compose {
-			if err := tx.InsertStackVersion(ctx, name, newStackVersion(name, last, compose)); err != nil {
+			last = newStackVersion(name, last, compose)
+			if err := tx.InsertStackVersion(ctx, name, last); err != nil {
 				return fmt.Errorf("failed to add new version for stack(%q): %w", name, err)
 			}
 		}
@@ -218,13 +229,23 @@ func (c *Catalog) Update(ctx context.Context, name, compose, env, contentHash st
 				return err
 			}
 		}
+		updated = Stack{Name: name, Version: last.ID, ContentHash: newContentHash(compose, env), Compose: compose, Env: env}
 		// written even when unchanged, which undoes any edits made to the file by hand
-		return c.writeFile(name, compose)
+		if err := c.writeFile(name, compose); err != nil {
+			return err
+		}
+		tx.OnRollback(func() error {
+			if err := c.writeFile(name, s.Compose); err != nil {
+				return fmt.Errorf("failed to restore compose file: %w", err)
+			}
+			return nil
+		})
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("transaction on stack(%q) failed: %w", name, err)
+		return Stack{}, fmt.Errorf("transaction on stack(%q) failed: %w", name, err)
 	}
-	return nil
+	return updated, nil
 }
 
 // removeFile removes compose.yaml and the env links, and the folder if nothing else is left in it.
@@ -261,6 +282,9 @@ var ErrStackNotFound = errors.New("stack not found")
 // Delete removes a stack with its history and env. Other files in its folder are kept, as they
 // may be data of its containers.
 func (c *Catalog) Delete(ctx context.Context, name string) error {
+	if !validName.MatchString(name) {
+		return ErrInvalidName
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

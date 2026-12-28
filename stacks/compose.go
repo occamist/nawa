@@ -96,7 +96,7 @@ func (c *Catalog) Validate(ctx context.Context, name, compose, env string) (miss
 	if !validName.MatchString(name) {
 		return nil, ErrInvalidName
 	}
-	global, err := c.ReadGlobalEnv(ctx)
+	global, _, err := c.ReadGlobalEnv(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the global env: %w", err)
 	}

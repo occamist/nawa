@@ -97,9 +97,7 @@ func TestComposeCommand_ProcessEnv(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	c := newTestCatalog(t)
-	if err := c.WriteGlobalEnv(t.Context(), "IMAGE=nginx"); err != nil {
-		t.Fatalf("WriteGlobalEnv() error = %v", err)
-	}
+	mustWriteGlobalEnv(t, c, "IMAGE=nginx")
 	tests := []struct {
 		name, compose, env string
 		missing            []string

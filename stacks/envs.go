@@ -18,31 +18,44 @@ import (
 	"github.com/occamist/nawa/store"
 )
 
-// ReadGlobalEnv is shared by all stacks. It is empty until set.
-func (c *Catalog) ReadGlobalEnv(ctx context.Context) (env string, err error) {
+// ReadGlobalEnv returns the env shared by all stacks, empty until set, and its hash for WriteGlobalEnv.
+func (c *Catalog) ReadGlobalEnv(ctx context.Context) (env, contentHash string, err error) {
 	err = c.db.WithTx(ctx, func(tx *store.Tx) (err error) {
 		env, err = c.readEnv(ctx, tx, "")
 		return err
 	})
 	if err != nil {
-		return "", fmt.Errorf("transaction on global env failed: %w", err)
+		return "", "", fmt.Errorf("transaction on global env failed: %w", err)
 	}
-	return env, nil
+	return env, sha256Hex(env), nil
 }
 
-func (c *Catalog) WriteGlobalEnv(ctx context.Context, env string) error {
+var ErrStaleGlobalEnv = errors.New("global env was changed since it was loaded")
+
+// WriteGlobalEnv replaces the global env and returns its new hash. contentHash is the one of the
+// env the caller loaded.
+func (c *Catalog) WriteGlobalEnv(ctx context.Context, env, contentHash string) (string, error) {
+	if _, err := ParseEnv("", env); err != nil {
+		return "", err
+	}
 	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
 		old, err := c.readEnv(ctx, tx, "")
-		// skipped when unchanged, so updated_at is the time of the last real change
-		if err != nil || old == env {
+		if err != nil {
 			return err
+		}
+		if sha256Hex(old) != contentHash {
+			return ErrStaleGlobalEnv
+		}
+		// skipped when unchanged, so updated_at is the time of the last real change
+		if old == env {
+			return nil
 		}
 		return c.writeEnv(ctx, tx, "", env)
 	})
 	if err != nil {
-		return fmt.Errorf("transaction on global env failed: %w", err)
+		return "", fmt.Errorf("transaction on global env failed: %w", err)
 	}
-	return nil
+	return sha256Hex(env), nil
 }
 
 func (c *Catalog) readEnv(ctx context.Context, tx *store.Tx, stack string) (string, error) {
@@ -85,6 +98,8 @@ type EnvValues struct {
 	Resolved map[string]string // for ${VAR}, where the stack's values win over the global ones
 }
 
+var ErrReservedKey = errors.New("PATH and DOCKER_* are set by nawa and can't be set in env")
+
 // ParseEnv parses the env of a stack and the global one, which the stack's can refer to.
 func ParseEnv(stackEnv, globalEnv string) (EnvValues, error) {
 	global, err := dotenv.UnmarshalWithLookup(globalEnv, nil)
@@ -113,6 +128,11 @@ func ParseEnv(stackEnv, globalEnv string) (EnvValues, error) {
 	maps.DeleteFunc(global, blank)
 	resolved := maps.Clone(global)
 	maps.Copy(resolved, stack)
+	for name := range resolved {
+		if name == "PATH" || strings.HasPrefix(name, "DOCKER_") {
+			return EnvValues{}, fmt.Errorf("failed to accept %s: %w: %w", name, ErrInvalidEnv, ErrReservedKey)
+		}
+	}
 	return EnvValues{Stack: stack, Global: global, Resolved: resolved}, nil
 }
 

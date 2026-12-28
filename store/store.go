@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"uuid"
 
@@ -46,23 +47,39 @@ func (s *Store) apply(ctx context.Context) error {
 
 // Tx is a transaction, for queries that must see each other's changes.
 type Tx struct {
-	tx *sql.Tx
+	tx   *sql.Tx
+	undo []func() error // run if the transaction doesn't commit
+}
+
+// OnRollback runs fn if the transaction doesn't commit, to undo what the database can't.
+func (t *Tx) OnRollback(fn func() error) {
+	t.undo = append(t.undo, fn)
 }
 
 // WithTx runs fn in a transaction. fn must only use tx, as the store has a single connection.
-func (s *Store) WithTx(ctx context.Context, fn func(tx *Tx) error) error {
-	tx, err := s.BeginTx(ctx, nil)
+func (s *Store) WithTx(ctx context.Context, fn func(tx *Tx) error) (err error) {
+	sqlTx, err := s.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	tx := &Tx{tx: sqlTx}
+	committed := false
+	defer func() {
+		_ = sqlTx.Rollback() // ErrTxDone after a commit
+		if !committed {
+			for _, undo := range tx.undo {
+				err = errors.Join(err, undo())
+			}
+		}
+	}()
 
-	if err := fn(&Tx{tx: tx}); err != nil {
+	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := sqlTx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
+	committed = true
 	return nil
 }
 

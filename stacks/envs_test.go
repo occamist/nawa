@@ -10,18 +10,66 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+// mustWriteGlobalEnv writes over whatever the global env is now.
+func mustWriteGlobalEnv(t *testing.T, c *Catalog, env string) {
+	t.Helper()
+	_, contentHash, err := c.ReadGlobalEnv(t.Context())
+	if err != nil {
+		t.Fatalf("ReadGlobalEnv() error = %v", err)
+	}
+	if _, err := c.WriteGlobalEnv(t.Context(), env, contentHash); err != nil {
+		t.Fatalf("WriteGlobalEnv(%q) error = %v", env, err)
+	}
+}
+
+func TestWriteGlobalEnv_Rejects(t *testing.T) {
+	c := newTestCatalog(t)
+	_, loaded, err := c.ReadGlobalEnv(t.Context())
+	if err != nil {
+		t.Fatalf("ReadGlobalEnv() error = %v", err)
+	}
+	mustWriteGlobalEnv(t, c, "A=1")
+
+	// like a second tab, which loaded it before that write
+	if _, err := c.WriteGlobalEnv(t.Context(), "A=2", loaded); !errors.Is(err, ErrStaleGlobalEnv) {
+		t.Errorf("want ErrStaleGlobalEnv, got %v", err)
+	}
+	_, current, err := c.ReadGlobalEnv(t.Context())
+	if err != nil {
+		t.Fatalf("ReadGlobalEnv() error = %v", err)
+	}
+	for _, env := range []string{`A="open`, "PATH=/tmp", "DOCKER_HOST=tcp://x"} {
+		if _, err := c.WriteGlobalEnv(t.Context(), env, current); !errors.Is(err, ErrInvalidEnv) {
+			t.Errorf("WriteGlobalEnv(%q): want ErrInvalidEnv, got %v", env, err)
+		}
+	}
+	if got, _, err := c.ReadGlobalEnv(t.Context()); err != nil || got != "A=1" {
+		t.Errorf("want it unchanged, got %q, %v", got, err)
+	}
+}
+
+func TestParseEnv_Reserved(t *testing.T) {
+	for _, envs := range [][2]string{{"PATH=/x", ""}, {"", "DOCKER_CONFIG=/x"}} {
+		if _, err := ParseEnv(envs[0], envs[1]); !errors.Is(err, ErrReservedKey) {
+			t.Errorf("ParseEnv(%q): want ErrReservedKey, got %v", envs, err)
+		}
+	}
+	// HOME is for the user to set, and a blank value is never passed on
+	if _, err := ParseEnv("HOME=/home/me\nPATH=", ""); err != nil {
+		t.Errorf("ParseEnv() error = %v", err)
+	}
+}
+
 func TestWriteGlobalEnv(t *testing.T) {
 	c := newTestCatalog(t)
-	got, err := c.ReadGlobalEnv(t.Context())
+	got, _, err := c.ReadGlobalEnv(t.Context())
 	if err != nil || got != "" {
 		t.Fatalf("want an empty global env at first, got %q, %v", got, err)
 	}
 
 	for _, env := range []string{"TZ=UTC", "TZ=UTC", "TOKEN=hunter2", ""} {
-		if err := c.WriteGlobalEnv(t.Context(), env); err != nil {
-			t.Fatalf("WriteGlobalEnv(%q) error = %v", env, err)
-		}
-		got, err := c.ReadGlobalEnv(t.Context())
+		mustWriteGlobalEnv(t, c, env)
+		got, _, err := c.ReadGlobalEnv(t.Context())
 		if err != nil || got != env {
 			t.Fatalf("want %q, got %q, %v", env, got, err)
 		}
@@ -44,9 +92,7 @@ func TestWriteGlobalEnv_UpdatedAt(t *testing.T) {
 	set := func(env string) time.Time {
 		t.Helper()
 		time.Sleep(5 * time.Millisecond) // more than the precision of updated_at
-		if err := c.WriteGlobalEnv(t.Context(), env); err != nil {
-			t.Fatalf("WriteGlobalEnv() error = %v", err)
-		}
+		mustWriteGlobalEnv(t, c, env)
 		var at time.Time
 		if err := c.db.QueryRowContext(t.Context(), "SELECT updated_at FROM env_files WHERE is_global").Scan(&at); err != nil {
 			t.Fatalf("query: %v", err)
@@ -71,9 +117,7 @@ func TestRead_EnvFromAnotherRow(t *testing.T) {
 	c := newTestCatalog(t)
 	mustCreate(t, c, "web", composeV1, "A=web")
 	mustCreate(t, c, "db", composeV1, "A=db")
-	if err := c.WriteGlobalEnv(t.Context(), "A=global"); err != nil {
-		t.Fatalf("WriteGlobalEnv() error = %v", err)
-	}
+	mustWriteGlobalEnv(t, c, "A=global")
 
 	for _, from := range []string{"db", ""} {
 		_, err := c.db.ExecContext(t.Context(), "UPDATE env_files SET data = ? WHERE stack_name = 'web'", storedEnv(t, c, from))

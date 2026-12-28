@@ -43,7 +43,7 @@ func newTestCatalog(t *testing.T) *Catalog {
 
 func mustCreate(t *testing.T, c *Catalog, name, compose, env string) {
 	t.Helper()
-	if err := c.Create(t.Context(), name, compose, env); err != nil {
+	if _, err := c.Create(t.Context(), name, compose, env); err != nil {
 		t.Fatalf("Create(%q) error = %v", name, err)
 	}
 }
@@ -107,9 +107,15 @@ func TestNewCatalog(t *testing.T) {
 
 func TestCreate(t *testing.T) {
 	c := newTestCatalog(t)
-	mustCreate(t, c, "web", composeV1, "TOKEN=hunter2")
+	created, err := c.Create(t.Context(), "web", composeV1, "TOKEN=hunter2")
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
 
-	checkStack(t, c, Stack{Name: "web", Compose: composeV1, Env: "TOKEN=hunter2"})
+	read := checkStack(t, c, Stack{Name: "web", Compose: composeV1, Env: "TOKEN=hunter2"})
+	if diff := cmp.Diff(read, created); diff != "" {
+		t.Errorf("created mismatch (-read +created):\n%s", diff)
+	}
 	checkFile(t, c, composeV1)
 	if bytes.Contains(storedEnv(t, c, "web"), []byte("hunter2")) {
 		t.Error("want the env to be encrypted in the database")
@@ -122,7 +128,7 @@ func TestCreate(t *testing.T) {
 		t.Errorf("want compose.yaml mode 600, got %o", perm)
 	}
 	// the database error stays attached
-	err = c.Create(t.Context(), "web", composeV2, "")
+	_, err = c.Create(t.Context(), "web", composeV2, "")
 	if !errors.Is(err, ErrExists) || !errors.Is(err, store.ErrDuplicateStack) {
 		t.Errorf("Create() again: want ErrExists and ErrDuplicateStack, got %v", err)
 	}
@@ -132,14 +138,20 @@ func TestCreate(t *testing.T) {
 func TestCreate_Name(t *testing.T) {
 	c := newTestCatalog(t)
 	for _, name := range []string{"a", "0", "my-stack_2", strings.Repeat("a", 64)} {
-		if err := c.Create(t.Context(), name, composeV1, ""); err != nil {
+		if _, err := c.Create(t.Context(), name, composeV1, ""); err != nil {
 			t.Errorf("Create(%q) error = %v", name, err)
 		}
 	}
 	invalid := []string{"", "Web", "-web", "_web", ".", "..", "../web", "a/b", "a b", "web\n", strings.Repeat("a", 65)}
 	for _, name := range invalid {
-		if err := c.Create(t.Context(), name, composeV1, ""); !errors.Is(err, ErrInvalidName) {
+		if _, err := c.Create(t.Context(), name, composeV1, ""); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("Create(%q): want ErrInvalidName, got %v", name, err)
+		}
+		if _, err := c.Read(t.Context(), name); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("Read(%q): want ErrInvalidName, got %v", name, err)
+		}
+		if err := c.Delete(t.Context(), name); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("Delete(%q): want ErrInvalidName, got %v", name, err)
 		}
 	}
 }
@@ -153,7 +165,7 @@ func TestCreate_FileInTheWay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := c.Create(t.Context(), "web", composeV1, ""); !errors.Is(err, ErrExists) {
+	if _, err := c.Create(t.Context(), "web", composeV1, ""); !errors.Is(err, ErrExists) {
 		t.Errorf("want ErrExists, got %v", err)
 	}
 	checkFile(t, c, "mine")
@@ -170,7 +182,7 @@ func TestCreate_WriteFails(t *testing.T) {
 	}
 
 	// the reason stays attached
-	err := c.Create(t.Context(), "web", composeV1, "")
+	_, err := c.Create(t.Context(), "web", composeV1, "")
 	if errors.Is(err, ErrExists) || !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("want ENOTDIR without ErrExists, got %v", err)
 	}
@@ -188,7 +200,7 @@ func TestList(t *testing.T) {
 
 	mustCreate(t, c, "web", composeV1, "")
 	mustCreate(t, c, "db", composeV1, "")
-	if err := c.Update(t.Context(), "web", composeV2, "", mustRead(t, c, "web").ContentHash); err != nil {
+	if _, err := c.Update(t.Context(), "web", composeV2, "", mustRead(t, c, "web").ContentHash); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 
@@ -224,10 +236,14 @@ func TestUpdate(t *testing.T) {
 			mustCreate(t, c, "web", composeV1, "A=1")
 			before := mustRead(t, c, "web")
 
-			if err := c.Update(t.Context(), "web", tt.compose, tt.env, before.ContentHash); err != nil {
+			updated, err := c.Update(t.Context(), "web", tt.compose, tt.env, before.ContentHash)
+			if err != nil {
 				t.Fatalf("Update() error = %v", err)
 			}
 			after := checkStack(t, c, Stack{Name: "web", Compose: tt.compose, Env: tt.env})
+			if diff := cmp.Diff(after, updated); diff != "" {
+				t.Errorf("updated mismatch (-read +updated):\n%s", diff)
+			}
 			if got := after.Version != before.Version; got != tt.wantNewVersion {
 				t.Errorf("want new version = %v, got %v", tt.wantNewVersion, got)
 			}
@@ -244,16 +260,16 @@ func TestUpdate_ErrStale(t *testing.T) {
 	mustCreate(t, c, "web", composeV1, "A=1")
 	loaded := mustRead(t, c, "web").ContentHash
 	// only the env changes, which must still make other loaded copies stale
-	if err := c.Update(t.Context(), "web", composeV1, "A=2", loaded); err != nil {
+	if _, err := c.Update(t.Context(), "web", composeV1, "A=2", loaded); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 
-	if err := c.Update(t.Context(), "web", composeV2, "A=3", loaded); !errors.Is(err, ErrStale) {
+	if _, err := c.Update(t.Context(), "web", composeV2, "A=3", loaded); !errors.Is(err, ErrStale) {
 		t.Errorf("want ErrStale, got %v", err)
 	}
 	checkStack(t, c, Stack{Name: "web", Compose: composeV1, Env: "A=2"})
 	checkFile(t, c, composeV1)
-	if err := c.Update(t.Context(), "none", composeV1, "", loaded); !errors.Is(err, ErrStackVersionNotFound) {
+	if _, err := c.Update(t.Context(), "none", composeV1, "", loaded); !errors.Is(err, ErrStackVersionNotFound) {
 		t.Errorf("want ErrStackVersionNotFound, got %v", err)
 	}
 }
@@ -263,7 +279,7 @@ func TestUpdate_KeepsHistory(t *testing.T) {
 	mustCreate(t, c, "web", composeV1, "")
 	// back to the first YAML in the end, and an env change which adds no version
 	for _, next := range [][2]string{{composeV2, ""}, {composeV2, "A=1"}, {composeV1, "A=1"}} {
-		if err := c.Update(t.Context(), "web", next[0], next[1], mustRead(t, c, "web").ContentHash); err != nil {
+		if _, err := c.Update(t.Context(), "web", next[0], next[1], mustRead(t, c, "web").ContentHash); err != nil {
 			t.Fatalf("Update() error = %v", err)
 		}
 	}
@@ -294,6 +310,33 @@ func TestUpdate_KeepsHistory(t *testing.T) {
 	}
 }
 
+// A commit can fail after compose.yaml is written, as when the request is cancelled.
+func TestCommitFails(t *testing.T) {
+	c := newTestCatalog(t)
+	mustCreate(t, c, "web", composeV1, "")
+	// a deferred foreign key is only checked at commit
+	if _, err := c.db.ExecContext(t.Context(), `
+		CREATE TABLE parents (id INTEGER PRIMARY KEY);
+		CREATE TABLE children (parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);
+		CREATE TRIGGER fail_commit AFTER INSERT ON stack_versions BEGIN INSERT INTO children VALUES (1); END;
+	`); err != nil {
+		t.Fatalf("make commits fail: %v", err)
+	}
+
+	if _, err := c.Update(t.Context(), "web", composeV2, "", mustRead(t, c, "web").ContentHash); err == nil {
+		t.Fatal("Update(): want the commit to fail")
+	}
+	checkStack(t, c, Stack{Name: "web", Compose: composeV1})
+	checkFile(t, c, composeV1)
+
+	if _, err := c.Create(t.Context(), "db", composeV1, ""); err == nil {
+		t.Fatal("Create(): want the commit to fail")
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "db", composeFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("want compose.yaml to be removed, got %v", err)
+	}
+}
+
 // Updates made from the same loaded revision, like two open tabs, must not overwrite each other.
 func TestUpdate_Concurrent(t *testing.T) {
 	c := newTestCatalog(t)
@@ -303,7 +346,7 @@ func TestUpdate_Concurrent(t *testing.T) {
 	errs := make([]error, 10)
 	var wg sync.WaitGroup
 	for i := range errs {
-		wg.Go(func() { errs[i] = c.Update(t.Context(), "web", composeV2, "", loaded) })
+		wg.Go(func() { _, errs[i] = c.Update(t.Context(), "web", composeV2, "", loaded) })
 	}
 	wg.Wait()
 
@@ -329,7 +372,7 @@ func TestUpdate_HandEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := c.Update(t.Context(), "web", composeV1, "", mustRead(t, c, "web").ContentHash); err != nil {
+	if _, err := c.Update(t.Context(), "web", composeV1, "", mustRead(t, c, "web").ContentHash); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 	checkFile(t, c, composeV1)
@@ -354,7 +397,7 @@ func TestDelete(t *testing.T) {
 	checkStack(t, c, Stack{Name: "web", Compose: composeV2})
 
 	// what was loaded before the delete doesn't work on the new stack
-	if err := c.Update(t.Context(), "web", composeV1, "", deleted.ContentHash); !errors.Is(err, ErrStale) {
+	if _, err := c.Update(t.Context(), "web", composeV1, "", deleted.ContentHash); !errors.Is(err, ErrStale) {
 		t.Errorf("Update(): want ErrStale, got %v", err)
 	}
 }

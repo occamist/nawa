@@ -20,6 +20,8 @@ import (
 	"github.com/occamist/nawa/hoststats"
 	"github.com/occamist/nawa/ratelimiter"
 	"github.com/occamist/nawa/router"
+	"github.com/occamist/nawa/secrets"
+	"github.com/occamist/nawa/stacks"
 	"github.com/occamist/nawa/store"
 )
 
@@ -94,6 +96,15 @@ func run() error {
 		}
 	}
 
+	cipher, err := secrets.New(cfg.EncryptionKey)
+	if err != nil {
+		return fmt.Errorf("encryption key failed: %v", err)
+	}
+	catalog, err := stacks.NewCatalog(s, cipher, filepath.Join(cfg.DataDir, "stacks"))
+	if err != nil {
+		return fmt.Errorf("stacks setup failed: %v", err)
+	}
+
 	dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return fmt.Errorf("docker client failed: %v", err)
@@ -135,6 +146,13 @@ func run() error {
 			protected.HandleFunc("GET /networks", handlers.ListNetworks(dc))
 			protected.HandleFunc("DELETE /networks/{id}", handlers.RemoveNetwork(dc))
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
+			protected.HandleFunc("GET /stacks", handlers.ListStacks(catalog))
+			protected.HandleFunc("POST /stacks", handlers.CreateStack(catalog, dc))
+			protected.HandleFunc("GET /stacks/{name}", handlers.ReadStack(catalog))
+			protected.HandleFunc("PUT /stacks/{name}", handlers.UpdateStack(catalog))
+			protected.HandleFunc("DELETE /stacks/{name}", handlers.DeleteStack(catalog))
+			protected.HandleFunc("GET /envs/global", handlers.ReadGlobalEnv(catalog))
+			protected.HandleFunc("PUT /envs/global", handlers.WriteGlobalEnv(catalog))
 		})
 
 		api.Route("", func(protected *router.Group) {
