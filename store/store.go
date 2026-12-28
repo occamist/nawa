@@ -44,21 +44,51 @@ func (s *Store) apply(ctx context.Context) error {
 	return nil
 }
 
+// Tx is a transaction, for queries that must see each other's changes.
+type Tx struct {
+	tx *sql.Tx
+}
+
+// WithTx runs fn in a transaction. fn must only use tx, as the store has a single connection.
+func (s *Store) WithTx(ctx context.Context, fn func(tx *Tx) error) error {
+	tx, err := s.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := fn(&Tx{tx: tx}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+const selectUserCountQuery = `
+	SELECT COUNT(*) FROM users WHERE username = ?
+`
+
 func (s *Store) UserExists(ctx context.Context, username string) (bool, error) {
 	var count int
-	err := s.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE username = ?", username).Scan(&count)
+	err := s.QueryRowContext(ctx, selectUserCountQuery, username).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("check user: %w", err)
 	}
 	return count > 0, nil
 }
 
+const insertUserQuery = `
+	INSERT INTO users (id, username, password_hash) VALUES (?, ?, ?)
+`
+
 func (s *Store) Seed(ctx context.Context, username, password string) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	_, err = s.ExecContext(ctx, "INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (?, ?, ?)", uuid.New().String(), username, string(hash))
+	_, err = s.ExecContext(ctx, insertUserQuery, uuid.New().String(), username, string(hash))
 	if err != nil {
 		return fmt.Errorf("seed user: %w", err)
 	}
