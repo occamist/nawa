@@ -1,8 +1,17 @@
 import { sessionFetch } from "@stores/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createStack, deleteStack, listStacks, readStack, syncStacks, updateStack } from "./api";
+import {
+  createStack,
+  deleteStack,
+  listStacks,
+  readGlobalEnv,
+  readStack,
+  syncStacks,
+  updateStack,
+  writeGlobalEnv,
+} from "./api";
 
-vi.mock("@libs/route", () => ({ RouteV1: { Stacks: "/api/v1/stacks" } }));
+vi.mock("@libs/route", () => ({ RouteV1: { Stacks: "/api/v1/stacks", GlobalEnv: "/api/v1/envs/global" } }));
 vi.mock("@stores/auth", () => ({ sessionFetch: vi.fn() }));
 
 const fetchMock = vi.mocked(sessionFetch);
@@ -11,6 +20,7 @@ const respond = (body: unknown, status = 200) =>
 
 const change = { compose_file_text: "services: {}", env_file_text: "A=1", content_hash: "abc" };
 const stack = { name: "web", compose_file_text: "services: {}", env_file_text: "" };
+const globalEnv = { env_file_text: "TZ=UTC", content_hash: "abc" };
 
 beforeEach(() => fetchMock.mockReset());
 
@@ -21,6 +31,14 @@ describe("requests", () => {
     { name: "read", call: () => readStack("web"), url: "/api/v1/stacks/web", method: undefined, body: undefined },
     { name: "create", call: () => createStack(stack), url: "/api/v1/stacks", method: "POST", body: stack },
     { name: "update", call: () => updateStack("web", change), url: "/api/v1/stacks/web", method: "PUT", body: change },
+    { name: "read global env", call: () => readGlobalEnv(), url: "/api/v1/envs/global", method: undefined },
+    {
+      name: "write global env",
+      call: () => writeGlobalEnv(globalEnv),
+      url: "/api/v1/envs/global",
+      method: "PUT",
+      body: globalEnv,
+    },
   ])("$name", async ({ call, url, method, body }) => {
     respond({ version: "v1" });
     await expect(call()).resolves.toEqual({ version: "v1" });

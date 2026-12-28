@@ -19,6 +19,10 @@ import AppLayout from "@layouts/AppLayout.astro";
                 <ul id="stack-list" class="stack-list">
                     <li class="stack-list__message">Loading…</li>
                 </ul>
+                <a id="global-env-link" href="/containers/compose?global-environment" class="stack-link stack-link--global">
+                    <span class="stack-link__name">Global Environment</span>
+                    <span class="stack-link__version">.global.env</span>
+                </a>
             </nav>
 
             <section class="panel stack-view">
@@ -36,7 +40,11 @@ import AppLayout from "@layouts/AppLayout.astro";
                             autocapitalize="off"
                             spellcheck="false"
                         />
-                        <span class="stack-view__file">compose.yaml</span>
+                        <div id="file-tabs" class="file-tabs" role="group" aria-label="File">
+                            <button type="button" class="file-tabs__tab" data-file="compose" aria-pressed="true">compose.yaml</button>
+                            <button type="button" class="file-tabs__tab" data-file="env" aria-pressed="false">.env</button>
+                        </div>
+                        <span id="global-file" class="stack-view__file" hidden>.global.env</span>
                         <div class="stack-view__actions">
                             <span id="stack-unsaved" class="stack-view__unsaved" hidden>Unsaved changes</span>
                             <button id="save-btn" class="btn btn--action btn--action-logs stack-view__save" type="button" title="Ctrl+S">Save</button>
@@ -47,7 +55,9 @@ import AppLayout from "@layouts/AppLayout.astro";
                         <p id="save-error-text" class="save-error__text"></p>
                         <button id="reload-btn" class="btn btn--dark" type="button">Reload</button>
                     </div>
-                    <div id="editor" class="stack-view__editor"></div>
+                    <p id="missing-variables" class="missing-variables" role="status" hidden></p>
+                    <div id="compose-editor" class="stack-view__editor"></div>
+                    <div id="env-editor" class="stack-view__editor" hidden></div>
                 </div>
             </section>
         </div>
@@ -56,16 +66,30 @@ import AppLayout from "@layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-    import { deleteStack, listStacks, RequestError, readStack, type StackSummary, syncStacks } from "@libs/stacks/api";
-    import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft } from "@libs/stacks/draft";
-    import { createYamlEditor } from "@libs/stacks/editor";
-    import { describeSaveError } from "@libs/stacks/errors";
+    import { yaml } from "@codemirror/lang-yaml";
+    import { placeholder } from "@codemirror/view";
+    import {
+        deleteStack,
+        type GlobalEnv,
+        listStacks,
+        RequestError,
+        readGlobalEnv,
+        readStack,
+        type StackSummary,
+        syncStacks,
+        writeGlobalEnv,
+    } from "@libs/stacks/api";
+    import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft, type StackFiles } from "@libs/stacks/draft";
+    import { createEditor } from "@libs/stacks/editor";
+    import { describeSaveError, missingVariablesWarning } from "@libs/stacks/errors";
     import { validateStackName } from "@libs/stacks/validation";
     import { toast } from "@libs/toast";
 
-    // The open stack, taken from /containers/compose?stack=..., while ?new starts one
+    // The open stack, taken from /containers/compose?stack=..., while ?new starts one and
+    // ?global-environment opens the env that all stacks share
     const params = new URLSearchParams(window.location.search);
-    let selected = params.get("stack");
+    const isGlobal = params.has("global-environment");
+    let selected = isGlobal ? null : params.get("stack");
 
     const list = document.getElementById("stack-list")!;
     const countEl = document.getElementById("stack-count")!;
@@ -79,11 +103,34 @@ import AppLayout from "@layouts/AppLayout.astro";
     const saveErrorEl = document.getElementById("save-error")!;
     const saveErrorText = document.getElementById("save-error-text")!;
     const reloadBtn = document.getElementById("reload-btn")!;
+    const fileTabs = document.getElementById("file-tabs")!;
+    const missingEl = document.getElementById("missing-variables")!;
+    const composeEl = document.getElementById("compose-editor")!;
+    const envEl = document.getElementById("env-editor")!;
 
-    let draft: Draft | undefined; // of the stack in the editor
+    // shown in an empty env, as the comments that a .env may hold
+    const STACK_ENV_PLACEHOLDER = [
+        "# Variables for this stack, one NAME=value per line. For example:",
+        "# PORT=8080",
+        "# Use it in compose.yaml as ${PORT}",
+    ].join("\n");
+    const GLOBAL_ENV_PLACEHOLDER = [
+        "# Variables for all stacks, one NAME=value per line. For example:",
+        "# TZ=UTC",
+        "# In ${NAME}, a value in the stack's .env wins over one here",
+    ].join("\n");
+
+    let draft: Draft | undefined; // of the stack in the editors
+    let globalEnv: GlobalEnv | undefined; // as last loaded or saved, on ?global-environment only
     let busy = false; // while saving or deleting
     let leaving = false; // after a delete, so that leaving asks nothing
-    const editor = createYamlEditor(document.getElementById("editor")!, refresh);
+    const composeEditor = createEditor(composeEl, "compose.yaml", refresh, yaml());
+    const envEditor = createEditor(
+        envEl,
+        isGlobal ? ".global.env" : ".env",
+        refresh,
+        placeholder(isGlobal ? GLOBAL_ENV_PLACEHOLDER : STACK_ENV_PLACEHOLDER),
+    );
 
     // List items are created here, so they need Astro's scope attribute for the styles below to match.
     const scopeAttr = list.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"))!;
@@ -141,8 +188,34 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
+    function editorFiles(): StackFiles {
+        return { composeFileText: composeEditor.getText(), envFileText: envEditor.getText() };
+    }
+
     function isUnsaved(): boolean {
-        return !leaving && draft !== undefined && hasUnsavedChanges(draft, nameInput.value, editor.getText());
+        if (leaving) return false;
+        if (globalEnv) return envEditor.getText() !== globalEnv.env_file_text;
+        return draft !== undefined && hasUnsavedChanges(draft, nameInput.value, editorFiles());
+    }
+
+    function showFile(file: string): void {
+        composeEl.hidden = file !== "compose";
+        envEl.hidden = file !== "env";
+        for (const tab of fileTabs.querySelectorAll("button")) {
+            tab.setAttribute("aria-pressed", String(tab.dataset.file === file));
+        }
+    }
+
+    function showMissing(missing: string[] | null): void {
+        const warning = missingVariablesWarning(missing);
+        missingEl.textContent = warning ?? "";
+        missingEl.hidden = warning === undefined;
+    }
+
+    function showDetail(): void {
+        status.hidden = true;
+        detail.hidden = false;
+        refresh();
     }
 
     function refresh(): void {
@@ -159,14 +232,13 @@ import AppLayout from "@layouts/AppLayout.astro";
         deleteBtn.hidden = name === null;
     }
 
-    function openEditor(stack: Omit<Draft, "composeFileText">, text: string): void {
-        editor.load(text);
-        // compared as the editor holds it, which has only \n line ends
-        draft = { ...stack, composeFileText: editor.getText() };
+    function openEditor(stack: Pick<Draft, "name" | "contentHash">, files: StackFiles): void {
+        composeEditor.load(files.composeFileText);
+        envEditor.load(files.envFileText);
+        // compared as the editors hold them, which have only \n line ends
+        draft = { ...stack, ...editorFiles() };
         showName(draft.name);
-        status.hidden = true;
-        detail.hidden = false;
-        refresh();
+        showDetail();
     }
 
     async function loadStack(name: string): Promise<void> {
@@ -180,10 +252,33 @@ import AppLayout from "@layouts/AppLayout.astro";
         try {
             const stack = await readStack(name);
             if (!stack) return;
-            openEditor({ name, envFileText: stack.env_file_text, contentHash: stack.content_hash }, stack.compose_file_text);
+            openEditor(
+                { name, contentHash: stack.content_hash },
+                { composeFileText: stack.compose_file_text, envFileText: stack.env_file_text },
+            );
+            showMissing(stack.missing_variables);
         } catch (err: any) {
             toast.error(err.message);
             status.textContent = "Failed to load the stack.";
+        }
+    }
+
+    async function loadGlobalEnv(): Promise<void> {
+        status.textContent = "Loading…";
+        try {
+            const env = await readGlobalEnv();
+            if (!env) return;
+            envEditor.load(env.env_file_text);
+            globalEnv = { ...env, env_file_text: envEditor.getText() };
+            showName("Global Environment");
+            deleteBtn.hidden = true; // showName takes it for a stack
+            fileTabs.hidden = true;
+            document.getElementById("global-file")!.hidden = false;
+            showFile("env");
+            showDetail();
+        } catch (err: any) {
+            toast.error(err.message);
+            status.textContent = "Failed to load Global Environment.";
         }
     }
 
@@ -192,33 +287,53 @@ import AppLayout from "@layouts/AppLayout.astro";
         // a 409 for a saved stack means that it changed elsewhere since it was opened
         const stale = err instanceof RequestError && err.status === 409 && draft?.name !== null;
         saveErrorText.textContent = stale
-            ? "This stack was changed since you opened it. Copy your changes, then reload."
+            ? `${isGlobal ? "Global Environment" : "This stack"} was changed since you opened it. Copy your changes, then reload.`
             : problem.text;
         reloadBtn.hidden = !stale;
         saveErrorEl.hidden = false;
-        editor.markLine(problem.line);
+
+        // a line is only marked in a file that is open here
+        if (problem.env === (isGlobal ? "global" : "stack")) {
+            showFile("env");
+            envEditor.markLine(problem.line);
+        } else if (problem.line && !problem.env) {
+            showFile("compose");
+            composeEditor.markLine(problem.line);
+        }
+    }
+
+    async function saveStack(current: Draft): Promise<void> {
+        const isNew = current.name === null;
+        const result = await saveDraft(current, nameInput.value, editorFiles());
+        if (!result) return;
+        draft = result.draft;
+        if (isNew) {
+            selected = draft.name;
+            showName(selected);
+            history.replaceState(null, "", `/containers/compose?stack=${encodeURIComponent(selected!)}`);
+        }
+        showMissing(result.saved.missing_variables);
+        toast.success("Saved");
+        loadList();
+    }
+
+    async function saveGlobalEnv(current: GlobalEnv): Promise<void> {
+        const saved = await writeGlobalEnv({ ...current, env_file_text: envEditor.getText() });
+        if (!saved) return;
+        globalEnv = saved;
+        toast.success("Saved");
     }
 
     async function save(): Promise<void> {
-        if (!draft || busy || !isUnsaved()) return;
-        const isNew = draft.name === null;
+        if (busy || !isUnsaved()) return;
         busy = true;
         refresh();
         saveErrorEl.hidden = true;
-        editor.markLine();
+        composeEditor.markLine();
+        envEditor.markLine();
         try {
-            const result = await saveDraft(draft, nameInput.value, editor.getText());
-            if (!result) return;
-            draft = result.draft;
-            if (isNew) {
-                selected = draft.name;
-                showName(selected);
-                history.replaceState(null, "", `/containers/compose?stack=${encodeURIComponent(selected!)}`);
-            }
-            const missing = result.saved.missing_variables;
-            if (missing.length === 0) toast.success("Saved");
-            else toast.info(`Saved, but these variables have no value: ${missing.join(", ")}`);
-            loadList();
+            if (globalEnv) await saveGlobalEnv(globalEnv);
+            else await saveStack(draft!);
         } catch (err: any) {
             showSaveError(err);
         } finally {
@@ -228,6 +343,9 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     saveBtn.addEventListener("click", save);
+    for (const tab of fileTabs.querySelectorAll("button")) {
+        tab.addEventListener("click", () => showFile(tab.dataset.file!));
+    }
     reloadBtn.addEventListener("click", () => window.location.reload());
     nameInput.addEventListener("input", refresh);
     nameInput.addEventListener("keydown", (e) => {
@@ -271,8 +389,11 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     // a stack is read after the sync, so that it shows what was edited by hand
     const listed = syncFolder().then(loadList);
-    if (params.has("new")) {
-        openEditor({ name: null, envFileText: "", contentHash: "" }, NEW_STACK_YAML);
+    if (isGlobal) {
+        document.getElementById("global-env-link")!.setAttribute("aria-current", "page");
+        loadGlobalEnv();
+    } else if (params.has("new")) {
+        openEditor({ name: null, contentHash: "" }, { composeFileText: NEW_STACK_YAML, envFileText: "" });
         nameInput.focus();
     } else if (selected !== null) {
         const name = selected;
@@ -317,6 +438,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     .stack-list {
+        flex: 1;
+        min-height: 0;
         list-style: none;
         padding: var(--space-2);
         overflow-y: auto;
@@ -368,6 +491,53 @@ import AppLayout from "@layouts/AppLayout.astro";
             font-size: 11px;
             color: var(--color-text-helper);
         }
+    }
+
+    // stays under the list, however long that is
+    .stack-link--global {
+        flex-shrink: 0;
+        margin: var(--space-2);
+        border-top: 1px solid var(--color-border);
+        border-radius: 0 0 var(--radius-md) var(--radius-md); // a straight divider above it
+    }
+
+    .file-tabs {
+        display: flex;
+        gap: 2px;
+
+        &__tab {
+            padding: 3px 10px;
+            border: 1px solid transparent;
+            border-radius: var(--radius-md);
+            background: transparent;
+            color: var(--color-text-muted);
+            font-family: monospace;
+            font-size: 12px;
+            cursor: pointer;
+
+            &:hover {
+                color: var(--color-text);
+            }
+            &:focus-visible {
+                outline: 2px solid var(--color-action);
+                outline-offset: -2px;
+            }
+            &[aria-pressed="true"] {
+                border-color: rgba(16, 96, 255, 0.4);
+                background: rgba(16, 96, 255, 0.14);
+                color: var(--color-text);
+            }
+        }
+    }
+
+    .missing-variables {
+        flex-shrink: 0;
+        padding: var(--space-2) var(--space-4);
+        background: rgba(232, 146, 42, 0.12);
+        border-bottom: 1px solid rgba(232, 146, 42, 0.35);
+        color: #e8922a;
+        font-size: 12px;
+        overflow-wrap: anywhere;
     }
 
     // a lone + in the panel header, whose spacing would push it off centre

@@ -16,16 +16,19 @@ volumes:
   nginx_data:
 `;
 
-// The stack as it was last loaded or saved, which the editor is compared against.
+// The stack as it was last loaded or saved, which the editors are compared against.
 export type Draft = {
   name: string | null; // null until a new stack is first saved
   composeFileText: string;
-  envFileText: string; // not edited here, only sent back as it is
+  envFileText: string;
   contentHash: string; // empty for a new stack
 };
 
-export function hasUnsavedChanges(draft: Draft, name: string, composeFileText: string): boolean {
-  if (composeFileText !== draft.composeFileText) return true;
+// what the editors hold
+export type StackFiles = Pick<Draft, "composeFileText" | "envFileText">;
+
+export function hasUnsavedChanges(draft: Draft, name: string, files: StackFiles): boolean {
+  if (files.composeFileText !== draft.composeFileText || files.envFileText !== draft.envFileText) return true;
   return draft.name === null && name !== "";
 }
 
@@ -34,9 +37,9 @@ export function hasUnsavedChanges(draft: Draft, name: string, composeFileText: s
 export async function saveDraft(
   draft: Draft,
   name: string,
-  composeFileText: string,
+  files: StackFiles,
 ): Promise<{ draft: Draft; saved: SavedStack } | undefined> {
-  const change = { compose_file_text: composeFileText, env_file_text: draft.envFileText };
+  const change = { compose_file_text: files.composeFileText, env_file_text: files.envFileText };
   let saved: SavedStack | undefined;
   if (draft.name === null) {
     const check = validateStackName(name);
@@ -49,6 +52,6 @@ export async function saveDraft(
 
   return {
     saved,
-    draft: { ...draft, name: draft.name ?? name, composeFileText, contentHash: saved.content_hash },
+    draft: { ...draft, ...files, name: draft.name ?? name, contentHash: saved.content_hash },
   };
 }

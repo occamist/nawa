@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeSaveError } from "./errors";
+import { describeSaveError, missingVariablesWarning } from "./errors";
 
 // the messages are as the server and docker compose 5.7 word them
 const refused = 'failed to validate stack: failed to validate stack("web"): docker compose refused the file\n';
@@ -31,7 +31,12 @@ describe("describeSaveError", () => {
     {
       title: "an env line, which isn't a YAML line",
       message: "failed to validate stack: failed to parse the stack env at line 2: invalid env",
-      want: { text: "failed to parse the stack env at line 2: invalid env" },
+      want: { text: "failed to parse the stack env at line 2: invalid env", line: 2, env: "stack" },
+    },
+    {
+      title: "a global env line, on writing it",
+      message: "failed to write global env: failed to parse the global env at line 3: invalid env",
+      want: { text: "failed to parse the global env at line 3: invalid env", line: 3, env: "global" },
     },
     {
       title: "any other message",
@@ -40,5 +45,19 @@ describe("describeSaveError", () => {
     },
   ])("$title", ({ message, want }) => {
     expect(describeSaveError(message)).toEqual(want);
+  });
+});
+
+describe("missingVariablesWarning", () => {
+  it("says nothing when all have a value", () => {
+    expect(missingVariablesWarning([])).toBeUndefined();
+  });
+
+  it("names those without one", () => {
+    expect(missingVariablesWarning(["PORT", "TZ"])).toMatch(/^No value for PORT, TZ\./);
+  });
+
+  it("says when they can't be checked", () => {
+    expect(missingVariablesWarning(null)).toMatch(/can't be checked/);
   });
 });

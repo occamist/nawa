@@ -8,4 +8,5 @@ export enum RouteV1 {
   Networks = "/api/v1/networks",
   HostPrune = "/api/v1/host/prune",
   Stacks = "/api/v1/stacks",
+  GlobalEnv = "/api/v1/envs/global",
 }

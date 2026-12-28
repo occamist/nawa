@@ -37,6 +37,12 @@ export type StackChange = {
   content_hash: string; // of the stack that was loaded
 };
 
+// the env that all stacks share
+export type GlobalEnv = {
+  env_file_text: string;
+  content_hash: string; // send it back to write over it
+};
+
 export class RequestError extends Error {
   constructor(
     message: string,
@@ -90,4 +96,14 @@ export async function updateStack(name: string, change: StackChange): Promise<Sa
 
 export async function deleteStack(name: string): Promise<boolean> {
   return (await send(stackURL(name), { method: "DELETE" })) !== undefined;
+}
+
+export async function readGlobalEnv(): Promise<GlobalEnv | undefined> {
+  const res = await send(RouteV1.GlobalEnv);
+  return res?.json();
+}
+
+export async function writeGlobalEnv(env: GlobalEnv): Promise<GlobalEnv | undefined> {
+  const res = await send(RouteV1.GlobalEnv, withJSON("PUT", env));
+  return res?.json();
 }

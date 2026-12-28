@@ -1,5 +1,4 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { yaml } from "@codemirror/lang-yaml";
 import {
   bracketMatching,
   foldGutter,
@@ -9,7 +8,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import {
   Decoration,
@@ -40,6 +39,7 @@ const theme = EditorView.theme(
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
       backgroundColor: "rgba(16, 96, 255, 0.35)",
     },
+    ".cm-placeholder": { color: "var(--color-text-helper)" },
     ".cm-errorLine": { backgroundColor: "rgba(229, 115, 115, 0.18)", boxShadow: "inset 2px 0 0 #e57373" },
     ".cm-panels": { backgroundColor: "var(--color-surface)", color: "var(--color-text-muted)" },
     ".cm-textfield, .cm-button": {
@@ -68,14 +68,15 @@ const errorLine = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-export type YamlEditor = {
+export type Editor = {
   getText(): string;
   load(text: string): void; // replaces the text and forgets the undo history
   markLine(line?: number): void; // 1 for the first, or nothing to clear the mark
   focus(): void;
 };
 
-export function createYamlEditor(parent: HTMLElement, onChange: () => void): YamlEditor {
+// kind holds what only this file needs, such as its language
+export function createEditor(parent: HTMLElement, label: string, onChange: () => void, kind: Extension): Editor {
   const extensions = [
     lineNumbers(),
     foldGutter(),
@@ -88,13 +89,13 @@ export function createYamlEditor(parent: HTMLElement, onChange: () => void): Yam
     highlightSelectionMatches(),
     indentUnit.of("  "),
     EditorState.tabSize.of(2),
-    yaml(),
+    kind,
     syntaxHighlighting(oneDarkHighlightStyle),
     theme,
     errorLine,
     // Esc then Tab still moves the focus out of the editor
     keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
-    EditorView.contentAttributes.of({ "aria-label": "compose.yaml" }),
+    EditorView.contentAttributes.of({ "aria-label": label }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange();
     }),
