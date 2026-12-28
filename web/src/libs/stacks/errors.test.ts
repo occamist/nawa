@@ -53,8 +53,11 @@ describe("missingVariablesWarning", () => {
     expect(missingVariablesWarning([])).toBeUndefined();
   });
 
-  it("names those without one", () => {
-    expect(missingVariablesWarning(["PORT", "TZ"])).toMatch(/^No value for PORT, TZ\./);
+  it.each([
+    { missing: ["PORT"], start: "No value for PORT. Set it in " },
+    { missing: ["PORT", "TZ"], start: "No value for PORT, TZ. Set them in " },
+  ])("names $missing", ({ missing, start }) => {
+    expect(missingVariablesWarning(missing)?.startsWith(start)).toBe(true);
   });
 
   it("says when they can't be checked", () => {

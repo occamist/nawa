@@ -842,6 +842,12 @@ import AppLayout from "@layouts/AppLayout.astro";
         color: #e8922a;
         font-size: 12px;
         overflow-wrap: anywhere;
+
+        &::before {
+            content: "!";
+            margin-right: var(--space-2);
+            font-weight: 700;
+        }
     }
 
     // a lone + in the panel header, whose spacing would push it off centre

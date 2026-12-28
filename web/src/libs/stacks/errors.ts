@@ -28,5 +28,6 @@ export function describeSaveError(message: string): SaveProblem {
 export function missingVariablesWarning(missing: string[] | null): string | undefined {
   if (missing === null) return "Variables can't be checked, as the YAML or env no longer parses.";
   if (missing.length === 0) return;
-  return `No value for ${missing.join(", ")}. Set these in .env or in Global Environment before you deploy.`;
+  const pronoun = missing.length === 1 ? "it" : "them";
+  return `No value for ${missing.join(", ")}. Set ${pronoun} in .env or Global Environment before you deploy.`;
 }
