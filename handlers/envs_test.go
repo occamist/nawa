@@ -10,7 +10,7 @@ import (
 )
 
 func TestGlobalEnv(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	empty := mustDecode[globalEnv](t, send(t, h, http.MethodGet, "/envs/global", nil), http.StatusOK)
 
 	put := send(t, h, http.MethodPut, "/envs/global", globalEnv{EnvFileText: "A=1", ContentHash: empty.ContentHash})
@@ -30,7 +30,7 @@ func TestGlobalEnv(t *testing.T) {
 }
 
 func TestGlobalEnv_Rejects(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	tests := []struct {
 		name     string
 		body     globalEnv

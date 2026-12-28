@@ -124,8 +124,8 @@ func TestCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("want compose.yaml mode 600, got %o", perm)
+	if perm := info.Mode().Perm(); perm != 0o664 {
+		t.Errorf("want compose.yaml mode 664, got %o", perm)
 	}
 	// the database error stays attached
 	_, err = c.Create(t.Context(), "web", composeV2, "")
@@ -133,6 +133,28 @@ func TestCreate(t *testing.T) {
 		t.Errorf("Create() again: want ErrExists and ErrDuplicateStack, got %v", err)
 	}
 	checkFile(t, c, composeV1)
+}
+
+// The modes don't depend on the umask, and a group that the stacks dir hands on keeps being handed on.
+func TestCreate_Modes(t *testing.T) {
+	c := newTestCatalog(t)
+	t.Cleanup(func() { syscall.Umask(syscall.Umask(0o022)) })
+	syscall.Umask(0o077)
+	if err := os.Chmod(c.dir, os.ModeSetgid|0o775); err != nil { //nolint:gosec // the mode under test
+		t.Fatal(err)
+	}
+	mustCreate(t, c, "web", composeV1, "")
+
+	dir := filepath.Join(c.dir, "web")
+	for path, want := range map[string]os.FileMode{dir: os.ModeDir | os.ModeSetgid | 0o775, filepath.Join(dir, composeFile): 0o664} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != want {
+			t.Errorf("want %s to be %v, got %v", path, want, info.Mode())
+		}
+	}
 }
 
 func TestCreate_Name(t *testing.T) {
@@ -156,7 +178,7 @@ func TestCreate_Name(t *testing.T) {
 	}
 }
 
-func TestCreate_FileInTheWay(t *testing.T) {
+func TestCreate_DroppedFolder(t *testing.T) {
 	c := newTestCatalog(t)
 	if err := os.MkdirAll(filepath.Join(c.dir, "web"), 0o700); err != nil {
 		t.Fatal(err)
@@ -169,9 +191,9 @@ func TestCreate_FileInTheWay(t *testing.T) {
 		t.Errorf("want ErrExists, got %v", err)
 	}
 	checkFile(t, c, "mine")
-	if _, err := c.Read(t.Context(), "web"); !errors.Is(err, ErrStackNotFound) {
-		t.Errorf("want no stack to be added, got %v", err)
-	}
+	// it is a stack once the list is loaded, with the file as it is
+	listNames(t, c)
+	checkStack(t, c, Stack{Name: "web", Compose: "mine"})
 }
 
 func TestCreate_WriteFails(t *testing.T) {
@@ -363,19 +385,6 @@ func TestUpdate_Concurrent(t *testing.T) {
 		t.Errorf("want one update to win, got %d", updated)
 	}
 	checkStack(t, c, Stack{Name: "web", Compose: composeV2})
-}
-
-func TestUpdate_HandEdit(t *testing.T) {
-	c := newTestCatalog(t)
-	mustCreate(t, c, "web", composeV1, "")
-	if err := os.WriteFile(filepath.Join(c.dir, "web", composeFile), []byte("edited"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.Update(t.Context(), "web", composeV1, "", mustRead(t, c, "web").ContentHash); err != nil {
-		t.Fatalf("Update() error = %v", err)
-	}
-	checkFile(t, c, composeV1)
 }
 
 func TestDelete(t *testing.T) {

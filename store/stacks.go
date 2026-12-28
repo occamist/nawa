@@ -49,9 +49,9 @@ const deleteStackQuery = `
 `
 
 // DeleteStack returns the deleted name, or an error wrapping sql.ErrNoRows if there is no such stack.
-func (s *Store) DeleteStack(ctx context.Context, name string) (string, error) {
+func (t *Tx) DeleteStack(ctx context.Context, name string) (string, error) {
 	var deleted string
-	if err := s.QueryRowContext(ctx, deleteStackQuery, name).Scan(&deleted); err != nil {
+	if err := t.tx.QueryRowContext(ctx, deleteStackQuery, name).Scan(&deleted); err != nil {
 		return "", fmt.Errorf("failed to delete stack(%q): %w", name, err)
 	}
 	return deleted, nil

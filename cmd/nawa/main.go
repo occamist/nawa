@@ -148,6 +148,7 @@ func run() error {
 			protected.HandleFunc("POST /host/prune", handlers.Prune(dc))
 			protected.HandleFunc("GET /stacks", handlers.ListStacks(catalog))
 			protected.HandleFunc("POST /stacks", handlers.CreateStack(catalog, dc))
+			protected.HandleFunc("POST /stacks/sync", handlers.SyncStacks(catalog))
 			protected.HandleFunc("GET /stacks/{name}", handlers.ReadStack(catalog))
 			protected.HandleFunc("PUT /stacks/{name}", handlers.UpdateStack(catalog))
 			protected.HandleFunc("DELETE /stacks/{name}", handlers.DeleteStack(catalog))

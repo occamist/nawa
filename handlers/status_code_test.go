@@ -40,7 +40,13 @@ func TestStackMessage(t *testing.T) {
 	}{
 		"known":       {fmt.Errorf("transaction failed: %w: %w", stacks.ErrExists, inner), stacks.ErrExists.Error()},
 		"bad request": {fmt.Errorf("line 2: %w", stacks.ErrInvalidEnv), "line 2: invalid env"},
-		"other":       {fmt.Errorf("failed to insert: %w", inner), "see the server log"},
+		"in the way": {
+			fmt.Errorf("%w: %w", stacks.ErrExists, &stacks.FileInTheWayError{File: "web/.env"}),
+			"web/.env isn't allowed, remove it and set env values in nawa",
+		},
+		"unusable": {fmt.Errorf("%w: %w", stacks.ErrUnusableFile, inner), stacks.ErrUnusableFile.Error()},
+		"link":     {stacks.ErrLinkedFolder, stacks.ErrLinkedFolder.Error()},
+		"other":    {fmt.Errorf("failed to insert: %w", inner), "see the server log"},
 	}
 	for name, tt := range tests {
 		if got := stackMessage(tt.err); got != tt.want {

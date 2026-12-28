@@ -6,6 +6,11 @@ export type StackSummary = {
   version: string; // changes when the YAML does, not the env
 };
 
+export type SyncResult = {
+  added: string[]; // folders that became stacks
+  failed: { name: string; error: string }[]; // the stacks whose folder couldn't be taken in
+};
+
 export type SavedStack = {
   version: string;
   content_hash: string; // send it back to update the stack
@@ -56,6 +61,12 @@ function withJSON(method: "POST" | "PUT", body: unknown): RequestInit {
 }
 
 const stackURL = (name: string) => `${RouteV1.Stacks}/${encodeURIComponent(name)}`;
+
+// Takes in what was done by hand in the stacks folder, so it goes before a list
+export async function syncStacks(): Promise<SyncResult | undefined> {
+  const res = await send(`${RouteV1.Stacks}/sync`, { method: "POST" });
+  return res?.json();
+}
 
 export async function listStacks(): Promise<StackSummary[] | undefined> {
   const res = await send(RouteV1.Stacks);

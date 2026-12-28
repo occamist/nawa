@@ -12,7 +12,7 @@ import (
 const portCompose = testCompose + "    ports: ['${PORT}:80']\n"
 
 func TestStackVersions(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	body := createStackRequest{Name: "web", ComposeFileText: portCompose, EnvFileText: "PORT=8080"}
 	first := mustDecode[createStackResponse](t, send(t, h, http.MethodPost, "/stacks", body), http.StatusCreated)
 	change := updateStackRequest{ComposeFileText: testCompose, ContentHash: first.ContentHash}
@@ -47,7 +47,7 @@ func TestStackVersions(t *testing.T) {
 }
 
 func TestStackVersions_Rejects(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	body := createStackRequest{Name: "web", ComposeFileText: portCompose}
 	first := mustDecode[createStackResponse](t, send(t, h, http.MethodPost, "/stacks", body), http.StatusCreated)
 	change := updateStackRequest{ComposeFileText: testCompose, EnvFileText: "PORT=none", ContentHash: first.ContentHash}

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -35,6 +37,38 @@ func ListStacks(catalog *stacks.Catalog) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(summaries); err != nil {
 			http.Error(w, "failed to encode stack summaries: "+err.Error(), http.StatusInternalServerError)
+		}
+	}
+}
+
+type syncFailure struct {
+	Name  string `json:"name"`  // the stack that couldn't be synced, e.g. web
+	Error string `json:"error"` // why, as far as the client is told
+}
+
+type syncStacksResponse struct {
+	Added  []string      `json:"added"`  // folders that became stacks, ordered by name, e.g. ["web"]
+	Failed []syncFailure `json:"failed"` // ordered by name, empty if every stack synced
+}
+
+// SyncStacks takes in what was done by hand in the stacks folder.
+func SyncStacks(catalog *stacks.Catalog) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		added, failed, err := catalog.Sync(r.Context())
+		if err != nil {
+			slog.Error("sync stacks", "err", err)
+			http.Error(w, "failed to sync stacks: "+stackMessage(err), stackStatusCode(err))
+			return
+		}
+		res := syncStacksResponse{Added: append([]string{}, added...), Failed: []syncFailure{}}
+		for _, name := range slices.Sorted(maps.Keys(failed)) {
+			slog.Error("sync stack", "stack", name, "err", failed[name])
+			res.Failed = append(res.Failed, syncFailure{Name: name, Error: stackMessage(failed[name])})
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(res); err != nil {
+			http.Error(w, "failed to encode the sync result: "+err.Error(), http.StatusInternalServerError)
 		}
 	}
 }

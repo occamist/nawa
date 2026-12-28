@@ -56,7 +56,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 </AppLayout>
 
 <script>
-    import { deleteStack, listStacks, RequestError, readStack, type StackSummary } from "@libs/stacks/api";
+    import { deleteStack, listStacks, RequestError, readStack, type StackSummary, syncStacks } from "@libs/stacks/api";
     import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft } from "@libs/stacks/draft";
     import { createYamlEditor } from "@libs/stacks/editor";
     import { describeSaveError } from "@libs/stacks/errors";
@@ -106,8 +106,21 @@ import AppLayout from "@layouts/AppLayout.astro";
         link.title = stack.name;
         if (stack.name === selected) link.setAttribute("aria-current", "page");
         li.querySelector(".stack-link__name")!.textContent = stack.name;
-        li.querySelector(".stack-link__version")!.textContent = stack.version.slice(0, 7);
+        li.querySelector(".stack-link__version")!.textContent = `rev:${stack.version.slice(0, 5)}`;
         return li;
+    }
+
+    // a failure here still leaves the list to be shown
+    async function syncFolder(): Promise<void> {
+        try {
+            const result = await syncStacks();
+            if (!result) return;
+            const added = result.added.length;
+            if (added > 0) toast.success(`Synced ${added} ${added === 1 ? "stack" : "stacks"}`);
+            for (const { name, error } of result.failed) toast.error(`Couldn't sync ${name}: ${error}`);
+        } catch (err: any) {
+            toast.error(err.message);
+        }
     }
 
     async function loadList(): Promise<void> {
@@ -254,12 +267,15 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     });
 
-    loadList();
+    // a stack is read after the sync, so that it shows what was edited by hand
+    const listed = syncFolder().then(loadList);
     if (params.has("new")) {
         openEditor({ name: null, envFileText: "", contentHash: "" }, NEW_STACK_YAML);
         nameInput.focus();
     } else if (selected !== null) {
-        loadStack(selected);
+        const name = selected;
+        status.textContent = "Loading…";
+        listed.then(() => loadStack(name));
     }
 </script>
 

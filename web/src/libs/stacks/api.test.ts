@@ -1,6 +1,6 @@
 import { sessionFetch } from "@stores/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createStack, deleteStack, listStacks, readStack, updateStack } from "./api";
+import { createStack, deleteStack, listStacks, readStack, syncStacks, updateStack } from "./api";
 
 vi.mock("@libs/route", () => ({ RouteV1: { Stacks: "/api/v1/stacks" } }));
 vi.mock("@stores/auth", () => ({ sessionFetch: vi.fn() }));
@@ -16,6 +16,7 @@ beforeEach(() => fetchMock.mockReset());
 
 describe("requests", () => {
   it.each([
+    { name: "sync", call: () => syncStacks(), url: "/api/v1/stacks/sync", method: "POST", body: undefined },
     { name: "list", call: () => listStacks(), url: "/api/v1/stacks", method: undefined, body: undefined },
     { name: "read", call: () => readStack("web"), url: "/api/v1/stacks/web", method: undefined, body: undefined },
     { name: "create", call: () => createStack(stack), url: "/api/v1/stacks", method: "POST", body: stack },

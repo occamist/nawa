@@ -11,13 +11,38 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/occamist/nawa/secrets"
 	"github.com/occamist/nawa/store"
 )
 
-// Catalog keeps stacks in the database, and each one's latest YAML in a folder for compose to run.
+// Compose files hold no secrets, so anyone may read them, and nawa's group may edit them by hand.
+// Folders need the group too, as editors save by replacing the file.
+const dirMode os.FileMode = 0o775
+
+// makeDir creates dir with dirMode, whatever the umask is. One that is there is left as it is.
+func makeDir(dir string) error {
+	_, statErr := os.Stat(dir)
+	if err := os.MkdirAll(dir, dirMode); err != nil { //nolint:gosec // shared on purpose, see dirMode
+		return fmt.Errorf("failed to make dir: %w", err)
+	}
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return nil
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("failed to stat new dir: %w", err)
+	}
+	// keeping setgid, which hands the parent's group on to what is made inside
+	if err := os.Chmod(dir, info.Mode()|dirMode); err != nil {
+		return fmt.Errorf("failed to set mode of new dir: %w", err)
+	}
+	return nil
+}
+
+// Catalog keeps a folder for each stack, whose compose.yaml is the active YAML, and its history and env in the DB.
 type Catalog struct {
 	db     *store.Store
 	cipher *secrets.Cipher
@@ -32,7 +57,7 @@ func NewCatalog(db *store.Store, cipher *secrets.Cipher, dir string) (*Catalog, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve the stacks dir: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := makeDir(dir); err != nil {
 		return nil, fmt.Errorf("failed to create the stacks dir: %w", err)
 	}
 	return &Catalog{db: db, cipher: cipher, dir: dir}, nil
@@ -58,7 +83,7 @@ const composeFile = "compose.yaml"
 // writeFile replaces compose.yaml by renaming a finished file over it, so it is never half written.
 func (c *Catalog) writeFile(name, compose string) (err error) {
 	dir := filepath.Join(c.dir, name)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := makeDir(dir); err != nil {
 		return fmt.Errorf("failed to create dir for stack(%q): %w", name, err)
 	}
 	f, err := os.CreateTemp(dir, ".compose-*.tmp")
@@ -78,10 +103,29 @@ func (c *Catalog) writeFile(name, compose string) (err error) {
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("failed to sync temp file for stack(%q): %w", name, err)
 	}
+	path := filepath.Join(dir, composeFile)
+	// a file that was placed by hand keeps its mode, and as much of its ownership as nawa can give back
+	info, statErr := os.Lstat(path)
+	replacing := statErr == nil && info.Mode().IsRegular()
+	var mode os.FileMode = 0o664
+	if replacing {
+		mode = info.Mode().Perm()
+	}
+	if err := f.Chmod(mode); err != nil {
+		return fmt.Errorf("failed to set mode of temp file for stack(%q): %w", name, err)
+	}
+	if replacing {
+		if owner, ok := info.Sys().(*syscall.Stat_t); ok {
+			// two calls, as a failed one changes nothing. Only root can give a file to another user,
+			// but nawa can give it to a group that it is in
+			_ = f.Chown(-1, int(owner.Gid))
+			_ = f.Chown(int(owner.Uid), -1)
+		}
+	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("failed to close temp file for stack(%q): %w", name, err)
 	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, composeFile)); err != nil {
+	if err := os.Rename(f.Name(), path); err != nil {
 		return fmt.Errorf("failed to rename temp file to compose file for stack(%q): %w", name, err)
 	}
 	return nil
@@ -123,7 +167,7 @@ func (c *Catalog) Create(ctx context.Context, name, compose, env string) (Stack,
 			return err
 		}
 		if _, err := os.Lstat(path); err == nil {
-			return fmt.Errorf("%w: %s is in the way", ErrExists, path)
+			return fmt.Errorf("%w: %w", ErrExists, &FileInTheWayError{File: filepath.Join(name, composeFile)})
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("failed to check compose file for stack(%q): %w", name, err)
 		}
@@ -235,7 +279,7 @@ func (c *Catalog) save(ctx context.Context, name, compose, env, contentHash, res
 			}
 		}
 		updated = Stack{Name: name, Version: last.ID, ContentHash: newContentHash(compose, env), Compose: compose, Env: env}
-		// written even when unchanged, which undoes any edits made to the file by hand
+		// written even when unchanged, which brings back a file that has gone missing
 		if err := c.writeFile(name, compose); err != nil {
 			return err
 		}
@@ -259,15 +303,8 @@ func (c *Catalog) removeFile(name string) error {
 	if err := os.Remove(filepath.Join(dir, composeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to remove compose file for stack(%q): %w", name, err)
 	}
-	for link, target := range envLinks {
-		path := filepath.Join(dir, link)
-		// anything else by that name is the user's
-		if got, err := os.Readlink(path); err != nil || got != target {
-			continue
-		}
-		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("failed to remove env link for stack(%q): %w", name, err)
-		}
+	if err := removeEnvLinks(dir); err != nil {
+		return fmt.Errorf("failed to remove env links for stack(%q): %w", name, err)
 	}
 	left, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) || len(left) > 0 {
@@ -291,15 +328,23 @@ func (c *Catalog) Delete(ctx context.Context, name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	deleted, err := c.db.DeleteStack(ctx, name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrStackNotFound
-	}
+	err := c.db.WithTx(ctx, func(tx *store.Tx) error {
+		deleted, err := tx.DeleteStack(ctx, name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStackNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("failed to delete row for stack(%q): %w", name, err)
+		}
+		// inside the transaction, so that a file that can't be removed keeps the row. Otherwise the
+		// next sync would add the stack again, without its history and env
+		if err := c.removeFile(deleted); err != nil {
+			return fmt.Errorf("failed to remove file for stack(%q): %w", deleted, err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("failed to delete row for stack(%q): %w", name, err)
-	}
-	if err := c.removeFile(deleted); err != nil {
-		return fmt.Errorf("failed to remove file for deleted stack(%q): %w", deleted, err)
+		return fmt.Errorf("transaction on stack(%q) failed: %w", name, err)
 	}
 	return nil
 }

@@ -171,19 +171,26 @@ func TestValidate_SecretInOutput(t *testing.T) {
 func TestValidate_ExistingStack(t *testing.T) {
 	c := newTestCatalog(t)
 	mustCreate(t, c, "web", composeV1, "")
-	// twice, as the links are there the second time
-	for range 2 {
-		if _, err := c.Validate(t.Context(), "web", composeV2, ""); err != nil {
-			t.Fatalf("Validate() error = %v", err)
-		}
+	// one left by a command that was killed is used again
+	if err := os.Symlink(envLinks[".env"], filepath.Join(c.dir, "web", ".env")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Validate(t.Context(), "web", composeV2, ""); err != nil {
+		t.Fatalf("Validate() error = %v", err)
 	}
 	checkFile(t, c, composeV1)
+	// none are left, so that compose can be run by hand
+	for link := range envLinks {
+		if _, err := os.Lstat(filepath.Join(c.dir, "web", link)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("want %s to be removed, got %v", link, err)
+		}
+	}
 
 	if err := c.Delete(t.Context(), "web"); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(c.dir, "web")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("want the links and the stack dir to be removed, got %v", err)
+		t.Errorf("want the stack dir to be removed, got %v", err)
 	}
 }
 
@@ -195,8 +202,10 @@ func TestValidate_FileInTheWay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := c.Validate(t.Context(), "web", composeV1, ""); !errors.Is(err, os.ErrExist) {
-		t.Errorf("want os.ErrExist, got %v", err)
+	_, err := c.Validate(t.Context(), "web", composeV1, "")
+	blocked, ok := errors.AsType[*FileInTheWayError](err)
+	if !ok || blocked.File != "web/.env" || !errors.Is(err, os.ErrExist) {
+		t.Errorf("want web/.env to be in the way, got %v", err)
 	}
 	if err := c.Delete(t.Context(), "web"); err != nil {
 		t.Fatalf("Delete() error = %v", err)

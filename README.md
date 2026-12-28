@@ -34,6 +34,24 @@ All configuration is via environment variables.
 
 Behind a reverse proxy, or inside a container where the proxy reaches it over the network, set `HOST=0.0.0.0` and `COOKIE_SECURE=true`.
 
+## Compose stacks
+
+Each stack is a folder in `DATA_DIR/stacks`. The `compose.yaml` file in this folder is the active file. nawa keeps
+the history of this file.
+
+To add or change a stack manually:
+
+1. To add a stack, make the file `DATA_DIR/stacks/<name>/compose.yaml`. To change a stack, edit its `compose.yaml`
+   file. For `<name>`, use a maximum of 64 characters. Use only lowercase letters, digits, hyphens (`-`) and
+   underscores (`_`). Start the name with a letter or a digit. Do not use a link as the stack folder.
+2. Refresh the compose page. nawa then records the file as a new version.
+
+Environment values:
+
+- Do not put a `.env` file or a `.global.env` file in a stack folder.
+- Set the environment values in nawa. nawa does not write these values to disk.
+- If you run `docker compose` manually, it does not get these values.
+
 ## Getting Started
 
 If you have the binary, below will run on localhost:5555. On first run, if no admin password is set via config, 

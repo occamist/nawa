@@ -18,14 +18,41 @@ import (
 // What an env_file in the YAML can name, and the file descriptor that each link leads to.
 var envLinks = map[string]string{".env": "/proc/self/fd/4", ".global.env": "/proc/self/fd/5"}
 
-// composeCommand makes a docker compose command for the stack in dir. The env is passed in memory,
-// so that it never reaches the disk. Call cleanup after the command has run.
+// FileInTheWayError is a file that nawa didn't make, where it needs one of its own.
+type FileInTheWayError struct{ File string } // inside the stacks folder, e.g. "web/.env"
+
+func (e *FileInTheWayError) Error() string {
+	if filepath.Base(e.File) == composeFile {
+		return e.File + " is already in the stacks folder, move it elsewhere"
+	}
+	return e.File + " isn't allowed, remove it and set env values in nawa"
+}
+
+// removeEnvLinks removes the env links from a stack's folder. Anything else by those names is the user's.
+func removeEnvLinks(dir string) error {
+	for link, target := range envLinks {
+		path := filepath.Join(dir, link)
+		if got, err := os.Readlink(path); err != nil || got != target {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("failed to remove env link: %w", err)
+		}
+	}
+	return nil
+}
+
+// composeCommand makes a docker compose command for the stack in dir. It sends the env through memory
+// and does not write the env to the disk. After the command stops, call cleanup. cleanup removes the
+// env links. Thus, run only one command at a time in each folder.
 func composeCommand(ctx context.Context, dir, name string, env EnvValues, args ...string) (cmd *exec.Cmd, cleanup func(), err error) {
 	files := make([]*os.File, 0, 3)
 	cleanupFiles := func() {
 		for _, f := range files {
 			_ = f.Close()
 		}
+		// left behind, they would stop compose from being run by hand. One that stays is used again
+		_ = removeEnvLinks(dir)
 	}
 
 	// in double quotes compose undoes these, so that any value is read back as it was
@@ -48,7 +75,7 @@ func composeCommand(ctx context.Context, dir, name string, env EnvValues, args .
 		}
 	}
 
-	// the links never change, so they can stay while other commands use them
+	// one left by a command that was killed is used as it is
 	for link, target := range envLinks {
 		path := filepath.Join(dir, link)
 		err := os.Symlink(target, path)
@@ -57,6 +84,9 @@ func composeCommand(ctx context.Context, dir, name string, env EnvValues, args .
 		}
 		if err != nil {
 			cleanupFiles()
+			if errors.Is(err, os.ErrExist) {
+				err = fmt.Errorf("%w: %w", &FileInTheWayError{File: filepath.Join(name, link)}, err)
+			}
 			return nil, nil, fmt.Errorf("failed to link env for stack(%q): %w", name, err)
 		}
 	}
@@ -113,12 +143,18 @@ func (c *Catalog) Validate(ctx context.Context, name, compose, env string) (miss
 	defer c.mu.Unlock()
 
 	dir := filepath.Join(c.dir, name)
-	if _, statErr := os.Lstat(dir); errors.Is(statErr, os.ErrNotExist) {
-		// a stack that isn't saved yet, leaves nothing behind
-		defer func() { err = errors.Join(err, c.removeFile(name)) }()
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	_, statErr := os.Lstat(dir)
+	if err := makeDir(dir); err != nil {
 		return nil, fmt.Errorf("failed to create dir for stack(%q): %w", name, err)
+	}
+	// a stack that isn't saved yet leaves nothing behind
+	if errors.Is(statErr, os.ErrNotExist) {
+		defer func() {
+			// a folder that isn't empty stays, as when a file was dropped in meanwhile
+			if rmErr := os.Remove(dir); rmErr != nil && !errors.Is(rmErr, os.ErrExist) {
+				err = errors.Join(err, fmt.Errorf("failed to remove dir for stack(%q): %w", name, rmErr))
+			}
+		}()
 	}
 
 	args := []string{"--file", "-", "config", "--quiet"}

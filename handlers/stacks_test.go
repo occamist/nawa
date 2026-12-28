@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,8 +24,8 @@ import (
 
 const testCompose = "services:\n  a:\n    image: nginx\n"
 
-// newStackServer serves the stack routes. A compose project named "taken" has a container.
-func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog) {
+// newStackServer serves the stack routes, and returns the folder that the stacks are in.
+func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog, string) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.New(t.Context(), filepath.Join(dir, "nawa.db"))
@@ -36,7 +37,8 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog) {
 	if err != nil {
 		t.Fatalf("secrets.New() error = %v", err)
 	}
-	catalog, err := stacks.NewCatalog(db, cipher, filepath.Join(dir, "stacks"))
+	stacksDir := filepath.Join(dir, "stacks")
+	catalog, err := stacks.NewCatalog(db, cipher, stacksDir)
 	if err != nil {
 		t.Fatalf("NewCatalog() error = %v", err)
 	}
@@ -51,6 +53,7 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /stacks", ListStacks(catalog))
 	mux.HandleFunc("POST /stacks", CreateStack(catalog, dc))
+	mux.HandleFunc("POST /stacks/sync", SyncStacks(catalog))
 	mux.HandleFunc("GET /stacks/{name}", ReadStack(catalog))
 	mux.HandleFunc("PUT /stacks/{name}", UpdateStack(catalog))
 	mux.HandleFunc("DELETE /stacks/{name}", DeleteStack(catalog))
@@ -59,7 +62,7 @@ func newStackServer(t *testing.T) (http.Handler, *stacks.Catalog) {
 	mux.HandleFunc("POST /stacks/{name}/versions/{version}/restore", RestoreStackVersion(catalog))
 	mux.HandleFunc("GET /envs/global", ReadGlobalEnv(catalog))
 	mux.HandleFunc("PUT /envs/global", WriteGlobalEnv(catalog))
-	return mux, catalog
+	return mux, catalog, stacksDir
 }
 
 // send makes a request, with body as JSON unless it's a string, which is sent as it is.
@@ -92,7 +95,7 @@ func mustDecode[T any](t *testing.T, w *httptest.ResponseRecorder, status int) T
 }
 
 func TestStacks(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	if got := mustDecode[[]stackSummary](t, send(t, h, http.MethodGet, "/stacks", nil), http.StatusOK); got == nil || len(got) != 0 {
 		t.Fatalf("want an empty list, got %v", got)
 	}
@@ -141,7 +144,7 @@ func TestStacks(t *testing.T) {
 }
 
 func TestStacks_MissingVariables(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	body := createStackRequest{Name: "web", ComposeFileText: testCompose + "    labels:\n      v: ${V}\n"}
 
 	created := mustDecode[createStackResponse](t, send(t, h, http.MethodPost, "/stacks", body), http.StatusCreated)
@@ -158,7 +161,7 @@ func TestStacks_MissingVariables(t *testing.T) {
 }
 
 func TestStacks_EnvNoLongerParses(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	global := mustDecode[globalEnv](t, send(t, h, http.MethodGet, "/envs/global", nil), http.StatusOK)
 	global = mustDecode[globalEnv](t, send(t, h, http.MethodPut, "/envs/global", globalEnv{EnvFileText: "X=1", ContentHash: global.ContentHash}), http.StatusOK)
 	body := createStackRequest{Name: "web", ComposeFileText: testCompose, EnvFileText: "A=${X:?needed}"}
@@ -174,7 +177,7 @@ func TestStacks_EnvNoLongerParses(t *testing.T) {
 }
 
 func TestStacks_Rejects(t *testing.T) {
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	valid := createStackRequest{Name: "web", ComposeFileText: testCompose}
 	mustDecode[createStackResponse](t, send(t, h, http.MethodPost, "/stacks", valid), http.StatusCreated)
 
@@ -213,7 +216,7 @@ func TestStacks_Rejects(t *testing.T) {
 }
 
 func TestStacks_ExistsWithContainers(t *testing.T) {
-	h, catalog := newStackServer(t)
+	h, catalog, _ := newStackServer(t)
 	// saved directly, as the API refuses a project that has containers
 	if _, err := catalog.Create(t.Context(), "taken", testCompose, ""); err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -233,7 +236,7 @@ func TestStacks_SecretNotLogged(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(before) })
 
 	body := createStackRequest{Name: "web", ComposeFileText: testCompose + "    ports: ['${PORT}:80']\n", EnvFileText: "PORT=hunter2"}
-	h, _ := newStackServer(t)
+	h, _, _ := newStackServer(t)
 	w := send(t, h, http.MethodPost, "/stacks", body)
 
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "hunter2") {
@@ -241,5 +244,48 @@ func TestStacks_SecretNotLogged(t *testing.T) {
 	}
 	if logs.Len() == 0 || strings.Contains(logs.String(), "hunter2") {
 		t.Errorf("want a log without the env, got %q", logs.String())
+	}
+}
+
+func TestSyncStacks(t *testing.T) {
+	h, _, stacksDir := newStackServer(t)
+	place := func(name, content string) {
+		t.Helper()
+		folder := filepath.Join(stacksDir, name)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "compose.yaml"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync := func() string {
+		t.Helper()
+		w := send(t, h, http.MethodPost, "/stacks/sync", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("want 200, got %d %s", w.Code, w.Body)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+
+	place("web", testCompose)
+	if got := sync(); got != `{"added":["web"],"failed":[]}` {
+		t.Errorf("want web to be added, got %s", got)
+	}
+	// nothing is added the second time, even though the file changed
+	place("web", testCompose+"  b:\n    image: redis\n")
+	if got := sync(); got != `{"added":[],"failed":[]}` {
+		t.Errorf("want nothing added, got %s", got)
+	}
+	if got := send(t, h, http.MethodGet, "/stacks", nil).Body.String(); !strings.Contains(got, `"name":"web"`) {
+		t.Errorf("want web in the list, got %s", got)
+	}
+
+	place("web", "\xff")
+	place("db", "\xff")
+	why := stacks.ErrUnusableFile.Error()
+	want := `{"added":[],"failed":[{"name":"db","error":"` + why + `"},{"name":"web","error":"` + why + `"}]}`
+	if got := sync(); got != want {
+		t.Errorf("want %s, got %s", want, got)
 	}
 }
