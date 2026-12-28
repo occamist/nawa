@@ -1,9 +1,28 @@
 import { RouteV1 } from "@libs/route";
 import { sessionFetch } from "@stores/auth";
 
+// "none" without containers, and "" in a list if Docker couldn't be asked
+export type StackState = "none" | "running" | "partial" | "stopped" | "";
+
 export type StackSummary = {
   name: string;
   version: string; // changes when the YAML does, not the env
+  state: StackState;
+};
+
+export type StackContainer = {
+  id: string;
+  name: string; // e.g. web-nginx-1
+  service: string; // in the YAML
+  state: string; // as Docker names it, e.g. running or exited
+};
+
+export type StackStatus = {
+  state: StackState;
+  containers: StackContainer[]; // ordered by service
+  deployed_version: string; // "" if never deployed
+  deployed_at: string | null;
+  undeployed: boolean | null; // a deploy would change something, null if that can't be told
 };
 
 export type SyncResult = {
@@ -54,7 +73,7 @@ export class RequestError extends Error {
 
 // Every call resolves to undefined, or false, once the session has ended, as sessionFetch is then
 // redirecting. A response that isn't ok is thrown with the server's message, or else its status.
-async function send(url: string, init?: RequestInit): Promise<Response | undefined> {
+export async function send(url: string, init?: RequestInit): Promise<Response | undefined> {
   const res = await sessionFetch(url, init);
   if (res && !res.ok) {
     throw new RequestError((await res.text()).trim() || `request failed with status ${res.status}`, res.status);
@@ -66,7 +85,7 @@ function withJSON(method: "POST" | "PUT", body: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-const stackURL = (name: string) => `${RouteV1.Stacks}/${encodeURIComponent(name)}`;
+export const stackURL = (name: string) => `${RouteV1.Stacks}/${encodeURIComponent(name)}`;
 
 // Takes in what was done by hand in the stacks folder, so it goes before a list
 export async function syncStacks(): Promise<SyncResult | undefined> {
@@ -81,6 +100,11 @@ export async function listStacks(): Promise<StackSummary[] | undefined> {
 
 export async function readStack(name: string): Promise<Stack | undefined> {
   const res = await send(stackURL(name));
+  return res?.json();
+}
+
+export async function readStackStatus(name: string): Promise<StackStatus | undefined> {
+  const res = await send(`${stackURL(name)}/status`);
   return res?.json();
 }
 

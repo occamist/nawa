@@ -48,7 +48,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                         <div class="stack-view__actions">
                             <span id="stack-unsaved" class="stack-view__unsaved" hidden>Unsaved changes</span>
                             <button id="save-btn" class="btn btn--action btn--action-logs stack-view__save" type="button" title="Ctrl+S">Save</button>
-                            <button id="delete-btn" class="btn btn--danger-solid stack-view__delete" type="button">Remove</button>
+                            <button id="delete-btn" class="btn btn--danger-solid stack-view__delete" type="button">Delete</button>
                         </div>
                     </div>
                     <div id="save-error" class="save-error" role="alert" hidden>
@@ -58,6 +58,26 @@ import AppLayout from "@layouts/AppLayout.astro";
                     <p id="missing-variables" class="missing-variables" role="status" hidden></p>
                     <div id="compose-editor" class="stack-view__editor"></div>
                     <div id="env-editor" class="stack-view__editor" hidden></div>
+                    <div id="output" class="output" hidden>
+                        <div class="output__header">
+                            <span class="output__title">Compose Output</span>
+                            <button id="output-close" type="button" class="output__close" aria-label="Close output">×</button>
+                        </div>
+                        <pre id="output-lines" class="output__lines"></pre>
+                    </div>
+                    <div id="action-bar" class="action-bar" hidden>
+                        <span class="action-bar__label">Status</span>
+                        <div id="status-state" class="action-bar__status" aria-live="polite"></div>
+                        <div class="action-bar__actions">
+                            <span id="undeployed" class="status-item status-item--warn" role="status" hidden>
+                                Changes not deployed
+                            </span>
+                            <button type="button" class="btn btn--action action-bar__deploy" data-action="deploy">Deploy</button>
+                            <button type="button" class="btn btn--action btn--action-start" data-action="restart">Restart</button>
+                            <button type="button" class="btn btn--action btn--action-stop" data-action="stop">Stop</button>
+                            <button type="button" class="btn btn--action btn--action-danger" data-action="teardown">Teardown</button>
+                        </div>
+                    </div>
                 </div>
             </section>
         </div>
@@ -68,6 +88,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 <script>
     import { yaml } from "@codemirror/lang-yaml";
     import { placeholder } from "@codemirror/view";
+    import { type ActionName, runStackAction } from "@libs/stacks/actions";
     import {
         deleteStack,
         type GlobalEnv,
@@ -75,6 +96,8 @@ import AppLayout from "@layouts/AppLayout.astro";
         RequestError,
         readGlobalEnv,
         readStack,
+        readStackStatus,
+        type StackStatus,
         type StackSummary,
         syncStacks,
         writeGlobalEnv,
@@ -82,6 +105,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft, type StackFiles } from "@libs/stacks/draft";
     import { createEditor } from "@libs/stacks/editor";
     import { describeSaveError, missingVariablesWarning } from "@libs/stacks/errors";
+    import { canRun, hasUndeployedChanges, stateBadge, statusBadge } from "@libs/stacks/status";
     import { validateStackName } from "@libs/stacks/validation";
     import { toast } from "@libs/toast";
 
@@ -107,6 +131,22 @@ import AppLayout from "@layouts/AppLayout.astro";
     const missingEl = document.getElementById("missing-variables")!;
     const composeEl = document.getElementById("compose-editor")!;
     const envEl = document.getElementById("env-editor")!;
+    const actionBar = document.getElementById("action-bar")!;
+    const actionButtons = actionBar.querySelectorAll("button");
+    const stateEl = document.getElementById("status-state")!;
+    const undeployedEl = document.getElementById("undeployed")!;
+    const outputEl = document.getElementById("output")!;
+    const outputLines = document.getElementById("output-lines")!;
+
+    const MAX_OUTPUT_LINES = 2000;
+    // holds the name of a deleted stack until the page that follows has said so
+    const DELETED_KEY = "nawa_deleted_stack";
+    const DONE_WORDS: Record<ActionName, string> = {
+        deploy: "is deployed",
+        stop: "is stopped",
+        restart: "is restarted",
+        teardown: "is torn down",
+    };
 
     // shown in an empty env, as the comments that a .env may hold
     const STACK_ENV_PLACEHOLDER = [
@@ -122,7 +162,8 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     let draft: Draft | undefined; // of the stack in the editors
     let globalEnv: GlobalEnv | undefined; // as last loaded or saved, on ?global-environment only
-    let busy = false; // while saving or deleting
+    let stackStatus: StackStatus | undefined; // of the open stack, once it is read
+    let busy = false; // while saving, deleting or running an action
     let leaving = false; // after a delete, so that leaving asks nothing
     const composeEditor = createEditor(composeEl, "compose.yaml", refresh, yaml());
     const envEditor = createEditor(
@@ -154,6 +195,16 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (stack.name === selected) link.setAttribute("aria-current", "page");
         li.querySelector(".stack-link__name")!.textContent = stack.name;
         li.querySelector(".stack-link__version")!.textContent = `rev:${stack.version.slice(0, 5)}`;
+
+        const badge = stateBadge(stack.state);
+        if (badge) {
+            const dot = document.createElement("span");
+            dot.className = `stack-link__state stack-link__state--${stack.state}`;
+            dot.title = badge.label;
+            dot.setAttribute("role", "img");
+            dot.setAttribute("aria-label", badge.label);
+            link.prepend(dot);
+        }
         return li;
     }
 
@@ -223,6 +274,79 @@ import AppLayout from "@layouts/AppLayout.astro";
         unsavedEl.hidden = !unsaved;
         saveBtn.disabled = busy || !unsaved;
         deleteBtn.disabled = busy;
+
+        actionBar.hidden = !draft?.name; // only a saved stack can be run
+        for (const button of actionButtons) {
+            const action = button.dataset.action as ActionName;
+            // a deploy takes what is saved, which wouldn't be what is on screen
+            const stale = action === "deploy" && unsaved;
+            button.disabled = busy || stale || !canRun(action, stackStatus?.state);
+            button.title = stale ? "Save your changes first" : "";
+        }
+    }
+
+    function showStatus(): void {
+        stateEl.replaceChildren();
+        if (stackStatus) {
+            const { label, tone } = statusBadge(stackStatus);
+            const item = document.createElement("span");
+            item.className = `status-item status-item--${tone}`;
+            item.textContent = label;
+            item.setAttribute(scopeAttr, "");
+            stateEl.append(item);
+        }
+        undeployedEl.hidden = !stackStatus || !hasUndeployedChanges(stackStatus);
+        refresh();
+    }
+
+    async function loadStatus(): Promise<void> {
+        const name = draft?.name;
+        if (!name) return;
+        try {
+            const result = await readStackStatus(name);
+            if (!result) return;
+            stackStatus = result;
+        } catch (err: any) {
+            stackStatus = undefined;
+            toast.error(err.message);
+        }
+        showStatus();
+    }
+
+    function appendOutput(line: string): void {
+        // left where it is once scrolled up to read
+        const atEnd = outputLines.scrollHeight - outputLines.scrollTop - outputLines.clientHeight < 40;
+        outputLines.append(`${line}\n`);
+        while (outputLines.childNodes.length > MAX_OUTPUT_LINES) outputLines.firstChild!.remove();
+        if (atEnd) outputLines.scrollTop = outputLines.scrollHeight;
+    }
+
+    async function runAction(action: ActionName): Promise<void> {
+        const name = draft?.name;
+        if (!name || busy) return;
+        busy = true;
+        refresh();
+        outputLines.replaceChildren();
+        outputEl.hidden = false;
+        try {
+            const failure = await runStackAction(name, action, appendOutput);
+            if (failure === undefined) return;
+            if (failure) {
+                appendOutput(failure);
+                toast.error(`Stack "${name}": ${failure}`);
+            } else {
+                toast.success(`Stack "${name}" ${DONE_WORDS[action]}`);
+            }
+        } catch (err: any) {
+            // refused, so the reason is all there is to show
+            appendOutput(err.message);
+            toast.error(`Couldn't ${action} stack "${name}"`);
+        } finally {
+            busy = false;
+            refresh();
+            loadStatus();
+            loadList();
+        }
     }
 
     function showName(name: string | null): void {
@@ -257,6 +381,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                 { composeFileText: stack.compose_file_text, envFileText: stack.env_file_text },
             );
             showMissing(stack.missing_variables);
+            loadStatus();
         } catch (err: any) {
             toast.error(err.message);
             status.textContent = "Failed to load the stack.";
@@ -313,7 +438,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             history.replaceState(null, "", `/containers/compose?stack=${encodeURIComponent(selected!)}`);
         }
         showMissing(result.saved.missing_variables);
-        toast.success("Saved");
+        toast.success(`Stack "${draft.name}" is saved`);
+        loadStatus();
         loadList();
     }
 
@@ -321,7 +447,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         const saved = await writeGlobalEnv({ ...current, env_file_text: envEditor.getText() });
         if (!saved) return;
         globalEnv = saved;
-        toast.success("Saved");
+        toast.success("Global Environment is saved");
     }
 
     async function save(): Promise<void> {
@@ -343,6 +469,17 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     saveBtn.addEventListener("click", save);
+    for (const button of actionButtons) {
+        button.addEventListener("click", () => {
+            const action = button.dataset.action as ActionName;
+            if (action !== "teardown") return runAction(action);
+            const message = `The containers of "${draft?.name}" will be removed. The stack and its volumes are kept.`;
+            confirmFirst("teardown", "Teardown stack?", "Teardown", message);
+        });
+    }
+    document.getElementById("output-close")!.addEventListener("click", () => {
+        outputEl.hidden = true;
+    });
     for (const tab of fileTabs.querySelectorAll("button")) {
         tab.addEventListener("click", () => showFile(tab.dataset.file!));
     }
@@ -361,25 +498,32 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (isUnsaved()) e.preventDefault();
     });
 
+    // the dialog answers with modal:confirm, carrying the id
+    function confirmFirst(id: "delete" | "teardown", title: string, confirmLabel: string, message: string): void {
+        document.dispatchEvent(new CustomEvent("modal:open", { detail: { id, title, confirmLabel, message } }));
+    }
+
     deleteBtn.addEventListener("click", () => {
         const name = draft?.name;
         if (!name) return;
-        const message = `"${name}" will be torn down, then removed with its version history and env. Volumes are kept. This action cannot be undone.`;
-        document.dispatchEvent(
-            new CustomEvent("modal:open", { detail: { id: name, title: "Remove stack?", confirmLabel: "Remove", message } }),
-        );
+        const message = `"${name}" and its containers, history and env will be deleted. Only volumes are kept. This action cannot be undone.`;
+        confirmFirst("delete", "Delete stack?", "Delete", message);
     });
     document.addEventListener("modal:confirm", async (e: Event) => {
-        const { id: name } = (e as CustomEvent<{ id: string }>).detail;
+        const { id } = (e as CustomEvent<{ id: string }>).detail;
+        if (id === "teardown") return runAction("teardown");
+        const name = draft?.name;
+        if (!name) return;
         busy = true;
         refresh();
-        deleteBtn.textContent = "Removing…";
+        deleteBtn.textContent = "Deleting…";
         try {
             if (!(await deleteStack(name))) return;
             leaving = true;
+            sessionStorage.setItem(DELETED_KEY, name);
             window.location.replace("/containers/compose");
         } catch (err: any) {
-            deleteBtn.textContent = "Remove";
+            deleteBtn.textContent = "Delete";
             toast.error(err.message);
         } finally {
             busy = false;
@@ -389,6 +533,12 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     // a stack is read after the sync, so that it shows what was edited by hand
     const listed = syncFolder().then(loadList);
+    const deleted = sessionStorage.getItem(DELETED_KEY);
+    if (deleted) {
+        sessionStorage.removeItem(DELETED_KEY);
+        // after the list, as the toasts may not be listening any earlier
+        listed.then(() => toast.success(`Stack "${deleted}" is deleted`));
+    }
     if (isGlobal) {
         document.getElementById("global-env-link")!.setAttribute("aria-current", "page");
         loadGlobalEnv();
@@ -483,6 +633,24 @@ import AppLayout from "@layouts/AppLayout.astro";
             text-overflow: ellipsis;
             white-space: nowrap;
             font-weight: 500;
+            margin-right: auto; // the revision stays at the far end, with or without a state dot
+        }
+
+        &__state {
+            flex-shrink: 0;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+
+            &--running {
+                background: #3fb950;
+            }
+            &--partial {
+                background: #e8922a;
+            }
+            &--stopped {
+                background: #656a76;
+            }
         }
 
         &__version {
@@ -527,6 +695,142 @@ import AppLayout from "@layouts/AppLayout.astro";
                 background: rgba(16, 96, 255, 0.14);
                 color: var(--color-text);
             }
+        }
+    }
+
+    .action-bar {
+        display: flex;
+        flex-shrink: 0;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-3);
+        padding: var(--space-3) var(--space-4);
+        background: var(--color-bg-deep);
+        border-top: 1px solid var(--color-border);
+
+        // named like the panel headers, so that what follows reads as a value and not as a button
+        &__label {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            text-transform: uppercase;
+            color: var(--color-text-helper);
+        }
+
+        &__status {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: var(--space-4);
+        }
+
+        &__actions {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
+            margin-left: auto;
+
+            .status-item {
+                margin-right: var(--space-2);
+            }
+
+            .btn {
+                width: auto; // some of the shared styles are too narrow for these words
+                min-width: 84px;
+                height: 32px;
+                font-size: 13px;
+            }
+        }
+    }
+
+    // the green of the Running status, tinted like the other buttons
+    .action-bar__deploy {
+        color: #3fb950;
+        border-color: rgba(46, 160, 67, 0.45);
+        background: rgba(46, 160, 67, 0.14);
+
+        &:hover:not(:disabled) {
+            color: #56d364;
+            border-color: rgba(46, 160, 67, 0.7);
+            background: rgba(46, 160, 67, 0.26);
+        }
+    }
+
+    // a dot and words, without the box that the buttons have
+    .status-item {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        font-size: 13px;
+        font-weight: 600;
+
+        &::before {
+            content: "";
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+            box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+        }
+
+        &--good {
+            color: #3fb950;
+        }
+        &--warn {
+            color: #e8922a;
+        }
+        &--off {
+            color: #8b909c;
+        }
+    }
+
+    .output {
+        display: flex;
+        flex-shrink: 0;
+        flex-direction: column;
+        height: 35%;
+        min-height: 120px;
+        border-top: 1px solid var(--color-border);
+
+        &__header {
+            display: flex;
+            align-items: center;
+            gap: var(--space-3);
+            padding: var(--space-1) var(--space-4);
+            background: var(--color-bg-deep);
+            font-size: 12px;
+            color: var(--color-text-helper);
+        }
+
+        &__title {
+            color: var(--color-text);
+        }
+
+        &__close {
+            margin-left: auto;
+            border: none;
+            background: transparent;
+            color: var(--color-text-helper);
+            font-size: 18px;
+            cursor: pointer;
+
+            &:hover {
+                color: var(--color-text);
+            }
+        }
+
+        &__lines {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: var(--space-2) var(--space-4);
+            background: var(--color-bg-deep);
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #c9d1d9;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
         }
     }
 
@@ -631,10 +935,22 @@ import AppLayout from "@layouts/AppLayout.astro";
             margin-left: auto;
         }
 
+        // the dot that code editors put on a file that isn't saved
         &__unsaved {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-2);
             color: #e8922a;
             font-weight: 500;
             font-size: 12px;
+
+            &::before {
+                content: "";
+                width: 9px;
+                height: 9px;
+                border-radius: 50%;
+                background: currentColor;
+            }
         }
 
         // one size for both, whatever their button styles say
