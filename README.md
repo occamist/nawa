@@ -12,27 +12,19 @@ I have built it solely for personal uses. Inspired by the designs of minimalist 
 
 ## Getting Started
 
-Save below as `compose.yaml`. Replace the `replace-me` values and `your-user`. Then run `docker compose up -d`. Open
-http://localhost:5555 and log in as `admin`. To get the password, run
-`sudo cat /home/your-user/nawa/initial-admin-password`.
+```sh
+export JWT_SECRET=$(openssl rand -hex 32)
+export ENCRYPTION_KEY=$(openssl rand -hex 32) # echo and save this
 
-```yaml
-services:
-  nawa:
-    image: ghcr.io/occamist/nawa:latest
-    restart: unless-stopped
-    environment:
-      JWT_SECRET: replace-me # Run "openssl rand -hex 32"
-      ENCRYPTION_KEY: replace-me # Run "openssl rand -hex 32" again
-      DATA_DIR: /home/your-user/nawa # Replace your-user, here and in the volume
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      # ⚠️ READ IT CAREFULLY. If you did it wrong, nawa will not start.
-      # ⚠️ 1. FULL path only. No relative path (MUST)
-      # ⚠️ 2. Left path === Right path (MUST)
-      - /home/your-user/nawa:/home/your-user/nawa
-    network_mode: host
+docker run -d --name nawa --restart unless-stopped --network host \
+  -e JWT_SECRET -e ENCRYPTION_KEY \
+  -e DATA_DIR=/home/your-user/nawa \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /home/your-user/nawa:/home/your-user/nawa \
+  ghcr.io/occamist/nawa:latest
 ```
+
+Open http://localhost:5555 and log in as "admin". For the password, run `cat /home/your-user/nawa/initial-admin-password`.
 
 For HTTPS with Traefik, see [Production](#production-configuration-with-traefik-proxy).
 
@@ -137,7 +129,7 @@ volumes:
 
 ## Development
 
-Install Go, NodeJS, pnpm, and Docker Compose. Then run below:
+Install Docker, Go, NodeJS, pnpm. Then run below:
 
 ```sh
 go install github.com/air-verse/air@latest
