@@ -228,10 +228,10 @@ import AppLayout from "@layouts/AppLayout.astro";
             const tr = document.createElement("tr");
             tr.innerHTML = `
           <td class="truncate-cell" title="${escHTML(name)}">
-            <a href="/containers?id=${encodeURIComponent(c.id)}" class="container-link">${escHTML(name)}</a>
-            <small class="container-id">${shortId(c.id)}</small>
+            <a href="/containers?id=${encodeURIComponent(c.id)}" class="cell-name">${escHTML(name)}</a>
+            <span class="cell-id">${shortId(c.id)}</span>
           </td>
-          <td class="truncate-cell" title="${escHTML(c.image)}"><span class="mono">${escHTML(c.image)}</span></td>
+          <td class="truncate-cell" title="${escHTML(c.image)}">${escHTML(c.image)}</td>
           <td>${renderPorts(c.ports)}</td>
           <td class="truncate-cell" title="${escHTML(c.status)}"><span class="badge ${statusClass(c.status)}">${escHTML(c.status)}</span></td>
         `;
@@ -467,7 +467,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         display: flex;
         align-items: center;
         gap: var(--space-2);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 600;
         letter-spacing: 1.1px;
         text-transform: uppercase;
@@ -477,7 +477,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     .stream-status {
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 600;
         letter-spacing: 0.5px;
         text-transform: none;
@@ -502,28 +502,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    .container-link {
-        font-weight: 500;
-        color: var(--color-text);
-        text-decoration: none;
-        display: block;
-        &:hover {
-            color: var(--color-action-hover);
-            text-decoration: none;
-        }
-    }
-
-    .container-id {
-        color: var(--color-text-helper);
-        font-family: monospace;
-        font-size: 11px;
-    }
-
-    .mono {
-        font-family: monospace;
-        font-size: 13px;
-    }
-
     .running-table {
         table-layout: fixed;
         min-width: 900px;
@@ -539,14 +517,8 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    .loading-cell {
-        text-align: center;
-        color: var(--color-text-helper);
-        padding: 32px 16px !important;
-    }
-
     .stat-breakdown {
-        font-size: 12px;
+        font-size: 15px;
         color: #3ddc84;
 
         &__item {

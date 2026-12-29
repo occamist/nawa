@@ -147,7 +147,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     document.addEventListener("modal:confirm", async (e: Event) => {
         const { id } = (e as CustomEvent<{ id: string }>).detail;
         const name =
-            document.querySelector<HTMLElement>(`[data-id="${id}"] .container-name`)?.textContent ?? shortId(id);
+            document.querySelector<HTMLElement>(`[data-id="${id}"] .cell-name`)?.textContent ?? shortId(id);
         try {
             const removed = await removeContainer(id);
             if (!removed) return;
@@ -168,9 +168,9 @@ import AppLayout from "@layouts/AppLayout.astro";
         const isRunning = c.state === "running";
 
         tr.innerHTML = `
-      <td><span class="container-id">${shortId(c.id)}</span></td>
-      <td class="truncate-cell" title="${escHTML(name)}"><span class="container-name">${escHTML(name)}</span></td>
-      <td class="truncate-cell" title="${escHTML(c.image)}"><span class="image-name">${escHTML(c.image)}</span></td>
+      <td><span class="cell-id">${shortId(c.id)}</span></td>
+      <td class="truncate-cell" title="${escHTML(name)}"><span class="cell-name">${escHTML(name)}</span></td>
+      <td class="truncate-cell" title="${escHTML(c.image)}">${escHTML(c.image)}</td>
       <td>${renderPorts(c.ports)}</td>
       <td>${formatDate(c.created)}</td>
       <td><span class="badge ${stateClass(c.state)}">${escHTML(c.state)}</span></td>
@@ -399,23 +399,6 @@ import AppLayout from "@layouts/AppLayout.astro";
 </script>
 
 <style lang="scss">
-    .container-name {
-        font-weight: 500;
-        color: var(--color-text);
-    }
-
-    .container-id {
-        color: var(--color-text-helper);
-        font-family: monospace;
-        font-size: 11px;
-    }
-
-    .image-name {
-        font-family: monospace;
-        font-size: 13px;
-        color: var(--color-text-muted);
-    }
-
     .containers-table {
         table-layout: fixed;
         min-width: 1350px;
@@ -467,11 +450,5 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     .row--highlight td {
         background: rgba(16, 96, 255, 0.18); // --color-action, see-through
-    }
-
-    .loading-cell {
-        text-align: center;
-        color: var(--color-text-helper);
-        padding: 32px 16px !important;
     }
 </style>

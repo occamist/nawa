@@ -580,7 +580,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             background: var(--color-bg-deep);
             border-bottom: 1px solid var(--color-border);
             color: var(--color-text-helper);
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 600;
             letter-spacing: 1.1px;
             text-transform: uppercase;
@@ -597,7 +597,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         &__message {
             padding: var(--space-4) var(--space-2);
             text-align: center;
-            font-size: 13px;
+            font-size: 15px;
             color: var(--color-text-helper);
         }
     }
@@ -610,7 +610,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         padding: var(--space-2) var(--space-3);
         border-left: 2px solid transparent;
         border-radius: var(--radius-md);
-        font-size: 14px;
+        font-size: 15px;
         color: var(--color-text-muted);
 
         &:hover {
@@ -655,8 +655,8 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         &__version {
             flex-shrink: 0;
-            font-family: monospace;
-            font-size: 11px;
+            font-family: var(--font-mono);
+            font-size: 13px;
             color: var(--color-text-helper);
         }
     }
@@ -679,8 +679,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             border-radius: var(--radius-md);
             background: transparent;
             color: var(--color-text-muted);
-            font-family: monospace;
-            font-size: 12px;
+            font-family: var(--font-mono);
+            font-size: 15px;
             cursor: pointer;
 
             &:hover {
@@ -710,7 +710,7 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         // named like the panel headers, so that what follows reads as a value and not as a button
         &__label {
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 600;
             letter-spacing: 1.1px;
             text-transform: uppercase;
@@ -738,7 +738,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                 width: auto; // some of the shared styles are too narrow for these words
                 min-width: 84px;
                 height: 32px;
-                font-size: 13px;
+                font-size: 15px;
             }
         }
     }
@@ -761,7 +761,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         display: inline-flex;
         align-items: center;
         gap: var(--space-2);
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 600;
 
         &::before {
@@ -798,7 +798,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             gap: var(--space-3);
             padding: var(--space-1) var(--space-4);
             background: var(--color-bg-deep);
-            font-size: 12px;
+            font-size: 15px;
             color: var(--color-text-helper);
         }
 
@@ -825,8 +825,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             overflow: auto;
             padding: var(--space-2) var(--space-4);
             background: var(--color-bg-deep);
-            font-family: monospace;
-            font-size: 12px;
+            font-family: var(--font-mono);
+            font-size: 15px;
             line-height: 1.6;
             color: #c9d1d9;
             white-space: pre-wrap;
@@ -840,7 +840,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         background: rgba(232, 146, 42, 0.12);
         border-bottom: 1px solid rgba(232, 146, 42, 0.35);
         color: #e8922a;
-        font-size: 12px;
+        font-size: 15px;
         overflow-wrap: anywhere;
 
         &::before {
@@ -881,7 +881,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         &__status {
             margin: auto;
             padding: var(--space-6);
-            font-size: 14px;
+            font-size: 15px;
             color: var(--color-text-helper);
             overflow-wrap: anywhere;
             &[hidden] {
@@ -908,7 +908,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            font-size: 14px;
+            font-size: 15px;
             color: var(--color-text);
         }
 
@@ -920,7 +920,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             border: 1px solid var(--color-border-input);
             border-radius: var(--radius-md);
             font-family: var(--font-system);
-            font-size: 14px;
+            font-size: 15px;
             outline: none;
 
             &:focus {
@@ -930,7 +930,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
 
         &__file {
-            font-family: monospace;
+            font-family: var(--font-mono);
             font-weight: 400;
         }
 
@@ -948,7 +948,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             gap: var(--space-2);
             color: #e8922a;
             font-weight: 500;
-            font-size: 12px;
+            font-size: 15px;
 
             &::before {
                 content: "";
@@ -965,7 +965,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             width: auto;
             height: auto;
             padding: 5px 18px;
-            font-size: 13px;
+            font-size: 15px;
         }
 
         &__editor {
@@ -989,8 +989,8 @@ import AppLayout from "@layouts/AppLayout.astro";
         color: #ef9a9a;
 
         &__text {
-            font-family: monospace;
-            font-size: 12px;
+            font-family: var(--font-mono);
+            font-size: 15px;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
         }

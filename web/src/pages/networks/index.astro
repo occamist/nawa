@@ -160,7 +160,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         const created = n.created ? formatDate(n.created) : EMPTY;
         const tr = document.createElement("tr");
         tr.innerHTML = `
-      <td class="truncate-cell" title="${escHTML(n.name)}"><span class="network-name">${escHTML(n.name)}</span></td>
+      <td class="truncate-cell" title="${escHTML(n.name)}"><span class="cell-name">${escHTML(n.name)}</span></td>
       <td class="truncate-cell" title="${escHTML(n.driver)}">${escHTML(n.driver)}</td>
       <td class="truncate-cell" title="${escHTML(n.scope)}">${escHTML(n.scope)}</td>
       <td class="truncate-cell" title="${escHTML(subnet)}">${escHTML(subnet)}</td>
@@ -232,12 +232,6 @@ import AppLayout from "@layouts/AppLayout.astro";
     }
 
     const tableBody = document.getElementById("networks-tbody");
-    // Rows are created here, so they need Astro's scope attribute for the styles below to match.
-    const scopeAttr = tableBody?.getAttributeNames().find((name) => name.startsWith("data-astro-cid-"));
-    function scopeRows(): void {
-        if (!scopeAttr) return;
-        tableBody?.querySelectorAll("*").forEach((el) => el.setAttribute(scopeAttr, ""));
-    }
     const countEl = document.getElementById("network-count");
     const pager = document.getElementById("pager");
     const pagerRange = document.getElementById("pager-range");
@@ -255,7 +249,6 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         if (networks.length === 0) {
             tableBody.innerHTML = '<tr><td colspan="8" class="loading-cell">No networks found.</td></tr>';
-            scopeRows();
             setPagerHidden(true);
             return;
         }
@@ -269,7 +262,6 @@ import AppLayout from "@layouts/AppLayout.astro";
 
         tableBody.innerHTML = "";
         visible.forEach((n) => tableBody.appendChild(renderRow(n)));
-        scopeRows();
 
         setPagerHidden(false);
         if (pagerRange) pagerRange.textContent = `${start + 1}–${start + visible.length} of ${networks.length}`;
@@ -317,7 +309,6 @@ import AppLayout from "@layouts/AppLayout.astro";
             toast.error(err.message);
             if (tableBody) {
                 tableBody.innerHTML = '<tr><td colspan="8" class="loading-cell">Failed to load networks.</td></tr>';
-                scopeRows();
             }
             setPagerHidden(true);
         }
@@ -361,11 +352,6 @@ import AppLayout from "@layouts/AppLayout.astro";
 </script>
 
 <style lang="scss">
-    .network-name {
-        font-weight: 500;
-        color: var(--color-text);
-    }
-
     .networks-table {
         table-layout: fixed;
         min-width: 1080px;
@@ -394,11 +380,5 @@ import AppLayout from "@layouts/AppLayout.astro";
         .col-actions {
             width: 110px;
         }
-    }
-
-    .loading-cell {
-        text-align: center;
-        color: var(--color-text-helper);
-        padding: 32px 16px !important;
     }
 </style>

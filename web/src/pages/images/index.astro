@@ -9,7 +9,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         <PageHeader title="Images" countId="image-count" />
 
         <div class="pull-form card">
-            <h2 class="pull-form__title">Pull image</h2>
             <form id="pull-form" novalidate>
                 <div class="pull-form__row">
                     <div class="field pull-form__field">
@@ -276,9 +275,9 @@ import AppLayout from "@layouts/AppLayout.astro";
             const label = `${repo}:${tag}`;
             const tr = document.createElement("tr");
             tr.innerHTML = `
-          <td><span class="mono small">${shortId(img.id)}</span></td>
-          <td class="truncate-cell" title="${escHtml(repo)}"><span class="mono">${escHtml(repo)}</span></td>
-          <td><span class="tag-pill">${escHtml(tag)}</span></td>
+          <td><span class="cell-id">${shortId(img.id)}</span></td>
+          <td class="truncate-cell" title="${escHtml(repo)}"><span class="${repo === "<none>" ? "cell-id" : ""}">${escHtml(repo)}</span></td>
+          <td><span class="${tag === "<none>" ? "cell-id" : "tag-pill"}">${escHtml(tag)}</span></td>
           <td>${formatBytes(img.size)}</td>
           <td>${img.created > 0 ? formatDate(img.created) : "N/A"}</td>
           <td>${statusBadge}</td>
@@ -409,14 +408,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         margin-bottom: var(--space-5);
         padding: var(--space-5);
 
-        &__title {
-            font-family: var(--font-brand);
-            font-size: 16px;
-            font-weight: 700;
-            color: var(--color-text);
-            margin-bottom: var(--space-4);
-        }
-
         &__row {
             display: flex;
             gap: var(--space-3);
@@ -449,26 +440,6 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    .mono {
-        font-family: monospace;
-        font-size: 13px;
-    }
-    .small {
-        font-size: 11px;
-        color: var(--color-text-helper);
-    }
-
-    .tag-pill {
-        display: inline-block;
-        background: rgba(16, 96, 255, 0.1);
-        border: 1px solid rgba(16, 96, 255, 0.3);
-        color: #2b89ff;
-        border-radius: var(--radius-md);
-        padding: 2px 7px;
-        font-size: 12px;
-        font-weight: 500;
-    }
-
     .images-table {
         table-layout: fixed;
         min-width: 960px;
@@ -494,11 +465,5 @@ import AppLayout from "@layouts/AppLayout.astro";
         .col-actions {
             width: 110px;
         }
-    }
-
-    .loading-cell {
-        text-align: center;
-        color: var(--color-text-helper);
-        padding: 32px 16px !important;
     }
 </style>
