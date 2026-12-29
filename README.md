@@ -1,6 +1,9 @@
 # Nawa (นาวา)
 
-[![License](https://img.shields.io/github/license/occamist/nawa)](https://github.com/occamist/laverna/blob/main/nawa)
+[![Version](https://img.shields.io/github/tag/occamist/nawa.svg)](https://github.com/occamist/nawa/tags)
+[![CI Build](https://github.com/occamist/nawa/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/occamist/nawa/actions/workflows/test.yaml)
+[![Codecov](https://codecov.io/github/occamist/nawa/graph/badge.svg)](https://codecov.io/github/occamist/nawa)
+[![License](https://img.shields.io/github/license/occamist/nawa)](LICENSE)
 
 A self-hosted container management for single host machines, served as a single binary. Nawa means a ship or a vessel in Thai. 
 
