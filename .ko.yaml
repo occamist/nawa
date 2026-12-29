@@ -1,0 +1,9 @@
+# The base image has the docker CLI and the Compose plugin, which nawa runs for stacks. To update it:
+# docker buildx imagetools inspect docker:29-cli
+defaultBaseImage: docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+defaultPlatforms:
+  - linux/amd64
+  - linux/arm64
+defaultLdflags:
+  - -s
+  - -w

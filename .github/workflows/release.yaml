@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write # for the release
+  packages: write # for the image on ghcr.io
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      # first, as the Go build embeds what this writes
+      - name: Build the frontend
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: ko-build/setup-ko@v0.10
+        with:
+          version: v0.19.2
+      # a pre-release such as v1.0.0-rc.1 doesn't become latest
+      - name: Publish the image
+        run: |
+          tags="$TAG"
+          if [[ "$TAG" != *-* ]]; then tags="$tags,latest"; fi
+          ko build ./cmd/nawa --bare --tags "$tags"
+      - name: Build the binaries
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "nawa-linux-$arch" ./cmd/nawa
+          done
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --title "$TAG" --generate-notes "${prerelease[@]}" nawa-linux-*
