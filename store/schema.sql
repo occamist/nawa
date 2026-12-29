@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS stack_versions (
     restored_from TEXT NOT NULL DEFAULT '', -- empty if not a restore
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, -- UTC time
     deployed_at DATETIME, -- last successful deploy, UTC time, NULL if never
+    deployed_service_hashes TEXT NOT NULL DEFAULT '', -- compose's hash of each service at that deploy
     UNIQUE (stack_name, seq)
 );
 
