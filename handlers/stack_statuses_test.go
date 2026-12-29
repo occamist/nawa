@@ -25,8 +25,7 @@ func TestStackStatus(t *testing.T) {
 	// the daemon once compose has made the container
 	dc := dockertest.NewFakeClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintf(w, `[{"Id":"abc","Names":["/web-a-1"],"State":"running","Labels":{
-			"com.docker.compose.project.working_dir":%q,"com.docker.compose.service":"a",
-			"com.docker.compose.config-hash":"h1"}}]`,
+			"com.docker.compose.project.working_dir":%q,"com.docker.compose.service":"a"}}]`,
 			filepath.Join(stacksDir, "web"))
 	}))
 	mux := http.NewServeMux()

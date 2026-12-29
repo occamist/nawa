@@ -120,6 +120,11 @@ func (c *Catalog) ComposeUpAction(ctx context.Context, name string, projectDirs 
 	if err := c.checkComposeValues(ctx, name, s.Compose, env, true); err != nil {
 		return nil, err
 	}
+	// of the YAML and env that compose up gets, for Status to compare with
+	hashes, err := c.hashServices(ctx, name, s.Compose, env)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash the services of stack(%q): %w", name, err)
+	}
 
 	// released here rather than by the command, so that the deploy is recorded before the next one starts
 	up, err := c.newComposeAction(ctx, name, env, strings.NewReader(s.Compose), func() {},
@@ -132,7 +137,7 @@ func (c *Catalog) ComposeUpAction(ctx context.Context, name string, projectDirs 
 		if err := up(w); err != nil {
 			return err
 		}
-		if err := c.db.UpdateStackVersionDeployed(context.WithoutCancel(ctx), s.Version); err != nil {
+		if err := c.db.UpdateStackVersionDeployed(context.WithoutCancel(ctx), s.Version, hashes); err != nil {
 			return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 		}
 		return nil

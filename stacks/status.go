@@ -65,8 +65,8 @@ type Status struct {
 
 // Status reports on a stack. containers are as for State.
 //
-// Compose labels each container with a hash of its service, which the YAML and env of today must still
-// give. The hash leaves out some of the YAML, such as replicas and networks, so the YAML is also
+// A deploy records what compose hashes each service to, and the YAML and env of today must still give
+// the same. The hashes leave out some of the YAML, such as replicas and networks, so the YAML is also
 // compared with the one that was deployed.
 func (c *Catalog) Status(ctx context.Context, name string, containers []container.Summary) (Status, error) {
 	if !validName.MatchString(name) {
@@ -94,50 +94,39 @@ func (c *Catalog) Status(ctx context.Context, name string, containers []containe
 	status := Status{DeployedVersion: deployed.ID, DeployedAt: deployed.DeployedAt}
 	status.State, status.Containers = c.State(name, containers)
 
-	recorded := deployed.ID != ""
-	if len(status.Containers) == 0 || recorded && deployed.Compose != s.Compose {
+	// without a record, a deploy may have failed half way
+	if len(status.Containers) == 0 || deployed.ID == "" || deployed.Compose != s.Compose {
 		status.Undeployed = new(true)
 		return status, nil
 	}
 
 	env, err := ParseEnv(s.Env, global)
 	if err != nil {
-		status.CompareErr = err
+		status.CompareErr = fmt.Errorf("failed to parse the env of stack(%q): %w", name, err)
 		return status, nil
 	}
+	hashes, err := c.hashServices(ctx, name, s.Compose, env)
+	if err != nil {
+		status.CompareErr = fmt.Errorf("failed to hash the services of stack(%q): %w", name, err)
+		return status, nil
+	}
+	status.Undeployed = new(hashes != deployed.ServiceHashes)
+	return status, nil
+}
+
+// hashServices returns what compose hashes each service of the YAML to, a line for each, ordered by
+// name. stderr is dropped, as it can quote env values.
+func (c *Catalog) hashServices(ctx context.Context, name, compose string, env EnvValues) (string, error) {
 	cmd, cleanup, err := c.composeCommand(ctx, name, env, "--file", "-", "config", "--hash", "*")
 	if err != nil {
-		status.CompareErr = err
-		return status, nil
+		return "", err
 	}
 	defer cleanup()
-	var output bytes.Buffer
-	cmd.Stdin = strings.NewReader(s.Compose)
-	cmd.Stdout = &output // stderr is dropped, as it can quote env values
+	var stdout bytes.Buffer
+	cmd.Stdin = strings.NewReader(compose)
+	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
-		status.CompareErr = fmt.Errorf("failed to hash the services of stack(%q): %w", name, errors.Join(ctx.Err(), err))
-		return status, nil
+		return "", fmt.Errorf("failed to run docker compose config: %w", errors.Join(ctx.Err(), err))
 	}
-	hashes := map[string]string{} // of each service, as "web 9f86d081..." lines
-	for line := range strings.Lines(output.String()) {
-		if service, hash, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-			hashes[service] = hash
-		}
-	}
-
-	differs := false
-	deployedServices := map[string]bool{}
-	for _, ctr := range status.Containers {
-		service := ctr.Labels["com.docker.compose.service"]
-		deployedServices[service] = true
-		differs = differs || hashes[service] != ctr.Labels["com.docker.compose.config-hash"]
-	}
-	// without a record a deploy may have failed half way. With one, a service can be scaled to nothing
-	if !recorded {
-		for service := range hashes {
-			differs = differs || !deployedServices[service]
-		}
-	}
-	status.Undeployed = &differs
-	return status, nil
+	return stdout.String(), nil
 }

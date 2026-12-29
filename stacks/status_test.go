@@ -14,11 +14,10 @@ import (
 const fakeHashes = `case "$*" in *--hash*) echo "a h1"; echo "b h2" ;; esac`
 
 // ownContainer is one that compose made for the stack web
-func ownContainer(c *Catalog, service, hash string) container.Summary {
+func ownContainer(c *Catalog, service string) container.Summary {
 	return container.Summary{ID: service, State: "running", Labels: map[string]string{
 		"com.docker.compose.project.working_dir": c.dir + "/web",
 		"com.docker.compose.service":             service,
-		"com.docker.compose.config-hash":         hash,
 	}}
 }
 
@@ -52,19 +51,21 @@ func mustUpdate(t *testing.T, c *Catalog, compose string) {
 
 func TestStatus_Undeployed(t *testing.T) {
 	tests := map[string]struct {
-		deployed bool              // by nawa, before the change
-		change   string            // the YAML saved since, if any
-		hashes   map[string]string // of the containers, by service
+		deployed bool     // by nawa, before the change
+		change   string   // the YAML saved since, if any
+		compose  string   // the docker that is asked since, if it isn't the one that deployed
+		services []string // that have a container
 		want     bool
 	}{
-		"no containers":                          {deployed: true, want: true},
-		"as the containers are":                  {deployed: true, hashes: map[string]string{"a": "h1", "b": "h2"}},
-		"another hash":                           {deployed: true, hashes: map[string]string{"a": "h1", "b": "old"}, want: true},
-		"a service that is gone":                 {deployed: true, hashes: map[string]string{"a": "h1", "b": "h2", "c": "h3"}, want: true},
-		"the YAML, in what the hash leaves out":  {deployed: true, change: composeV2, hashes: map[string]string{"a": "h1", "b": "h2"}, want: true},
-		"a service without a container":          {deployed: true, hashes: map[string]string{"a": "h1"}},
-		"never recorded":                         {hashes: map[string]string{"a": "h1", "b": "h2"}},
-		"never recorded, a service is not there": {hashes: map[string]string{"a": "h1"}, want: true},
+		"no containers": {deployed: true, want: true},
+		"as deployed":   {deployed: true, services: []string{"a", "b"}},
+		"other hashes": {
+			deployed: true, services: []string{"a", "b"}, want: true,
+			compose: `case "$*" in *--hash*) echo "a h1"; echo "b new" ;; esac`,
+		},
+		"the YAML, in what the hash leaves out": {deployed: true, change: composeV2, services: []string{"a", "b"}, want: true},
+		"a service without a container":         {deployed: true, services: []string{"a"}},
+		"never recorded":                        {services: []string{"a", "b"}, want: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -77,9 +78,12 @@ func TestStatus_Undeployed(t *testing.T) {
 			if tt.change != "" {
 				mustUpdate(t, c, tt.change)
 			}
-			containers := make([]container.Summary, 0, len(tt.hashes))
-			for service, hash := range tt.hashes {
-				containers = append(containers, ownContainer(c, service, hash))
+			if tt.compose != "" {
+				fakeCompose(t, tt.compose)
+			}
+			containers := make([]container.Summary, 0, len(tt.services))
+			for _, service := range tt.services {
+				containers = append(containers, ownContainer(c, service))
 			}
 
 			got := mustStatus(t, c, containers...)
@@ -94,10 +98,12 @@ func TestStatus_Undeployed(t *testing.T) {
 }
 
 func TestStatus_CannotTell(t *testing.T) {
-	fakeCompose(t, "echo secret >&2; exit 1")
+	fakeCompose(t, fakeHashes)
 	c := newTestCatalog(t)
 	mustCreate(t, c, "web", composeV1, "")
-	got := mustStatus(t, c, ownContainer(c, "a", "h1"))
+	mustDeploy(t, c)
+	fakeCompose(t, "echo secret >&2; exit 1")
+	got := mustStatus(t, c, ownContainer(c, "a"))
 	if got.Undeployed != nil || got.CompareErr == nil || got.State != StateRunning {
 		t.Errorf("want a status that can't tell, got %+v", got)
 	}
