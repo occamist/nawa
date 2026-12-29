@@ -36,6 +36,13 @@
   },
   "overrides": [
     {
+      "includes": ["**/*.scss"],
+      "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 4
+      }
+    },
+    {
       "includes": ["**/*.svelte", "**/*.astro", "**/*.vue"],
       "formatter": {
         "indentStyle": "space",

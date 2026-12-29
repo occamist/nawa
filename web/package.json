@@ -32,10 +32,12 @@
     "nanostores": "^1.5.5"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.12",
     "@biomejs/biome": "^2.6.10",
     "@vitest/coverage-v8": "5.1.2",
     "@vitest/ui": "5.1.2",
     "sass-embedded": "^1.108.2",
+    "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }
 }

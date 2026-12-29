@@ -21,9 +21,7 @@
     --color-action-hover: #2b89ff;
 
     // Shadows
-    --shadow-whisper:
-        rgba(97, 104, 117, 0.05) 0px 1px 1px,
-        rgba(97, 104, 117, 0.05) 0px 2px 2px;
+    --shadow-whisper: rgba(97, 104, 117, 0.05) 0px 1px 1px, rgba(97, 104, 117, 0.05) 0px 2px 2px;
 
     // State
     --color-success: #14c6cb;
@@ -32,9 +30,7 @@
 
     // Typography
     --font-brand: system-ui, -apple-system, sans-serif;
-    --font-system:
-        system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica,
-        Arial, sans-serif;
+    --font-system: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
 
     // Radius
     --radius-sm: 3px;
