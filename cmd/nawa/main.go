@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -68,6 +69,24 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		return fmt.Errorf("docker client failed: %v", err)
+	}
+	defer func() { _ = dc.Close() }()
+
+	// before anything is written to the data folder, as it could be in the wrong place
+	detectCtx, cancelDetect := context.WithTimeout(ctx, requestTimeout)
+	defer cancelDetect()
+	err = stacks.CheckSamePath(detectCtx, dc, "/", filepath.Join(cfg.DataDir, "stacks"))
+	if errors.Is(err, stacks.ErrOtherPath) {
+		return fmt.Errorf("data folder check failed: %w", err)
+	}
+	if err != nil {
+		slog.Warn("skipped the data folder check, use the same path on the host and in the container, or data can be lost",
+			"data_dir", cfg.DataDir, "err", err)
+	}
+
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data dir failed: %v", err)
 	}
@@ -104,12 +123,6 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("stacks setup failed: %v", err)
 	}
-
-	dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
-	if err != nil {
-		return fmt.Errorf("docker client failed: %v", err)
-	}
-	defer func() { _ = dc.Close() }()
 
 	sampler := hoststats.NewSampler(cfg.DiskPath, time.Second)
 	go sampler.Run(ctx)
