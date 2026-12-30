@@ -7,6 +7,11 @@ const refused = 'failed to validate stack: failed to validate stack("web"): dock
 describe("describeSaveError", () => {
   it.each([
     {
+      title: "a rollback that the server refused",
+      message: "failed to restore stack version: stack version not found",
+      want: { text: "stack version not found" },
+    },
+    {
       title: "YAML the server can't decode",
       message:
         "failed to validate stack: failed to decode YAML: invalid compose file: yaml: line 4: did not find expected key",

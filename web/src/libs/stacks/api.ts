@@ -44,6 +44,17 @@ export type Stack = {
   missing_variables: string[] | null; // null if the YAML or env no longer parses
 };
 
+export type StackVersionSummary = {
+  version: string;
+  created_at: string;
+  restored_from: string; // the version that it brought back, "" if it isn't a rollback
+};
+
+export type StackVersion = StackVersionSummary & {
+  compose_file_text: string;
+  missing_variables: string[] | null; // with the env of today, null if that can't be checked
+};
+
 export type NewStack = {
   name: string;
   compose_file_text: string;
@@ -120,6 +131,28 @@ export async function updateStack(name: string, change: StackChange): Promise<Sa
 
 export async function deleteStack(name: string): Promise<boolean> {
   return (await send(stackURL(name), { method: "DELETE" })) !== undefined;
+}
+
+// newest first, so that the first one is what the stack has now
+export async function listStackVersions(name: string): Promise<StackVersionSummary[] | undefined> {
+  const res = await send(`${stackURL(name)}/versions`);
+  return res?.json();
+}
+
+export async function readStackVersion(name: string, version: string): Promise<StackVersion | undefined> {
+  const res = await send(`${stackURL(name)}/versions/${encodeURIComponent(version)}`);
+  return res?.json();
+}
+
+// brings back the YAML only, as a new version. contentHash is of the stack that was loaded
+export async function restoreStackVersion(
+  name: string,
+  version: string,
+  contentHash: string,
+): Promise<SavedStack | undefined> {
+  const url = `${stackURL(name)}/versions/${encodeURIComponent(version)}/restore`;
+  const res = await send(url, withJSON("POST", { content_hash: contentHash }));
+  return res?.json();
 }
 
 export async function readGlobalEnv(): Promise<GlobalEnv | undefined> {

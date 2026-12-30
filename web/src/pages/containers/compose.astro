@@ -1,6 +1,7 @@
 ---
 import ConfirmModal from "@components/ConfirmModal.astro";
 import PageHeader from "@components/PageHeader.astro";
+import StackHistory from "@components/StackHistory.astro";
 import AppLayout from "@layouts/AppLayout.astro";
 ---
 
@@ -46,9 +47,27 @@ import AppLayout from "@layouts/AppLayout.astro";
                         </div>
                         <span id="global-file" class="stack-view__file" hidden>.global.env</span>
                         <div class="stack-view__actions">
+                            <!-- first, so that no button moves when it shows -->
                             <span id="stack-unsaved" class="stack-view__unsaved" hidden>Unsaved changes</span>
-                            <button id="save-btn" class="btn btn--action btn--action-logs stack-view__save" type="button" title="Ctrl+S">Save</button>
-                            <button id="delete-btn" class="btn btn--danger-solid stack-view__delete" type="button">Delete</button>
+                            <button id="revisions-btn" class="btn btn--action stack-view__revisions" type="button" aria-pressed="false" hidden>
+                                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" />
+                                    <path d="M2.5 2v3h3M8 5v3.2l2.2 1.3" />
+                                </svg>
+                                Revisions
+                            </button>
+                            <button id="save-btn" class="btn btn--action btn--action-logs stack-view__save" type="button" title="Ctrl+S">
+                                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M3 2.5h8l2.5 2.5v8a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM5 2.5v3h5v-3M5 13.5V9h6v4.5" />
+                                </svg>
+                                Save
+                            </button>
+                            <button id="delete-btn" class="btn btn--danger-solid stack-view__delete" type="button">
+                                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v4.5M9.5 6.5v4.5" />
+                                </svg>
+                                <span id="delete-label">Delete</span>
+                            </button>
                         </div>
                     </div>
                     <div id="save-error" class="save-error" role="alert" hidden>
@@ -58,6 +77,7 @@ import AppLayout from "@layouts/AppLayout.astro";
                     <p id="missing-variables" class="missing-variables" role="status" hidden></p>
                     <div id="compose-editor" class="stack-view__editor"></div>
                     <div id="env-editor" class="stack-view__editor" hidden></div>
+                    <StackHistory />
                     <div id="output" class="output" hidden>
                         <div class="output__header">
                             <span class="output__title">Compose Output</span>
@@ -97,14 +117,18 @@ import AppLayout from "@layouts/AppLayout.astro";
         readGlobalEnv,
         readStack,
         readStackStatus,
+        restoreStackVersion,
         type StackStatus,
         type StackSummary,
+        type StackVersion,
         syncStacks,
         writeGlobalEnv,
     } from "@libs/stacks/api";
     import { type Draft, hasUnsavedChanges, NEW_STACK_YAML, saveDraft, type StackFiles } from "@libs/stacks/draft";
     import { createEditor } from "@libs/stacks/editor";
     import { describeSaveError, missingVariablesWarning } from "@libs/stacks/errors";
+    import { actionBlocked, actionShown, revision } from "@libs/stacks/history";
+    import { createHistoryView } from "@libs/stacks/history-view";
     import { canRun, hasUndeployedChanges, stateBadge, statusBadge } from "@libs/stacks/status";
     import { validateStackName } from "@libs/stacks/validation";
     import { toast } from "@libs/toast";
@@ -124,6 +148,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     const unsavedEl = document.getElementById("stack-unsaved")!;
     const saveBtn = document.getElementById("save-btn") as HTMLButtonElement;
     const deleteBtn = document.getElementById("delete-btn") as HTMLButtonElement;
+    const deleteLabel = document.getElementById("delete-label")!; // beside the icon
     const saveErrorEl = document.getElementById("save-error")!;
     const saveErrorText = document.getElementById("save-error-text")!;
     const reloadBtn = document.getElementById("reload-btn")!;
@@ -131,6 +156,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     const missingEl = document.getElementById("missing-variables")!;
     const composeEl = document.getElementById("compose-editor")!;
     const envEl = document.getElementById("env-editor")!;
+    const historyEl = document.getElementById("stack-history")!;
+    const revisionsBtn = document.getElementById("revisions-btn") as HTMLButtonElement;
     const actionBar = document.getElementById("action-bar")!;
     const actionButtons = actionBar.querySelectorAll("button");
     const stateEl = document.getElementById("status-state")!;
@@ -165,6 +192,8 @@ import AppLayout from "@layouts/AppLayout.astro";
     let stackStatus: StackStatus | undefined; // of the open stack, once it is read
     let busy = false; // while saving, deleting or running an action
     let leaving = false; // after a delete, so that leaving asks nothing
+    let lastFile = "compose"; // to go back to from the revisions
+    const historyView = createHistoryView(historyEl, refresh);
     const composeEditor = createEditor(composeEl, "compose.yaml", refresh, yaml());
     const envEditor = createEditor(
         envEl,
@@ -194,7 +223,7 @@ import AppLayout from "@layouts/AppLayout.astro";
         link.title = stack.name;
         if (stack.name === selected) link.setAttribute("aria-current", "page");
         li.querySelector(".stack-link__name")!.textContent = stack.name;
-        li.querySelector(".stack-link__version")!.textContent = `rev:${stack.version.slice(0, 5)}`;
+        li.querySelector(".stack-link__version")!.textContent = revision(stack.version);
 
         const badge = stateBadge(stack.state);
         if (badge) {
@@ -249,12 +278,22 @@ import AppLayout from "@layouts/AppLayout.astro";
         return draft !== undefined && hasUnsavedChanges(draft, nameInput.value, editorFiles());
     }
 
+    // file is compose, env or history, the last being the revisions
     function showFile(file: string): void {
+        if (file !== "history") lastFile = file;
         composeEl.hidden = file !== "compose";
         envEl.hidden = file !== "env";
+        historyEl.hidden = file !== "history";
         for (const tab of fileTabs.querySelectorAll("button")) {
             tab.setAttribute("aria-pressed", String(tab.dataset.file === file));
         }
+        revisionsBtn.setAttribute("aria-pressed", String(file === "history"));
+        if (file === "history") loadHistory();
+        refresh();
+    }
+
+    function loadHistory(selectCurrent = false): void {
+        if (draft?.name) historyView.load(draft.name, draft.composeFileText, selectCurrent);
     }
 
     function showMissing(missing: string[] | null): void {
@@ -271,18 +310,33 @@ import AppLayout from "@layouts/AppLayout.astro";
 
     function refresh(): void {
         const unsaved = isUnsaved();
+        const browsing = !historyEl.hidden; // the revisions are open
         unsavedEl.hidden = !unsaved;
-        saveBtn.disabled = busy || !unsaved;
+        const restorable = rollbackTarget();
+        saveBtn.disabled = busy || (!unsaved && !restorable);
+        saveBtn.title = restorable ? `Rollback to ${revision(restorable.version)}` : "Ctrl+S";
         deleteBtn.disabled = busy;
+        revisionsBtn.hidden = !draft?.name;
 
         actionBar.hidden = !draft?.name; // only a saved stack can be run
         for (const button of actionButtons) {
             const action = button.dataset.action as ActionName;
             // a deploy takes what is saved, which wouldn't be what is on screen
             const stale = action === "deploy" && unsaved;
-            button.disabled = busy || stale || !canRun(action, stackStatus?.state);
-            button.title = stale ? "Save your changes first" : "";
+            // beside an old revision, they would look like running that one
+            const badges = browsing ? historyView.selectedBadges() : [];
+            button.hidden = !actionShown(action, badges);
+            const blocked = browsing ? actionBlocked(action, badges) : "";
+            button.disabled = busy || stale || blocked !== "" || !canRun(action, stackStatus?.state);
+            button.title = stale ? "Save your changes first" : blocked;
         }
+    }
+
+    // What Save rolls back to: the selected revision, while the revisions are open. Unsaved changes
+    // are saved first, as a rollback would replace them
+    function rollbackTarget(): StackVersion | undefined {
+        if (historyEl.hidden || isUnsaved()) return;
+        return historyView.restorable();
     }
 
     function showStatus(): void {
@@ -296,6 +350,7 @@ import AppLayout from "@layouts/AppLayout.astro";
             stateEl.append(item);
         }
         undeployedEl.hidden = !stackStatus || !hasUndeployedChanges(stackStatus);
+        historyView.markDeployed(stackStatus?.deployed_version ?? "");
         refresh();
     }
 
@@ -333,14 +388,14 @@ import AppLayout from "@layouts/AppLayout.astro";
             if (failure === undefined) return;
             if (failure) {
                 appendOutput(failure);
-                toast.error(`Stack "${name}": ${failure}`);
+                toast.error(`"${name}": ${failure}`);
             } else {
-                toast.success(`Stack "${name}" ${DONE_WORDS[action]}`);
+                toast.success(`"${name}" ${DONE_WORDS[action]}`);
             }
         } catch (err: any) {
             // refused, so the reason is all there is to show
             appendOutput(err.message);
-            toast.error(`Couldn't ${action} stack "${name}"`);
+            toast.error(`Couldn't ${action} "${name}"`);
         } finally {
             busy = false;
             refresh();
@@ -407,7 +462,8 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    function showSaveError(err: Error): void {
+    // markLines is false when the lines that the error counts aren't of the text in the editors
+    function showSaveError(err: Error, markLines = true): void {
         const problem = describeSaveError(err.message);
         // a 409 for a saved stack means that it changed elsewhere since it was opened
         const stale = err instanceof RequestError && err.status === 409 && draft?.name !== null;
@@ -416,6 +472,8 @@ import AppLayout from "@layouts/AppLayout.astro";
             : problem.text;
         reloadBtn.hidden = !stale;
         saveErrorEl.hidden = false;
+
+        if (!markLines) return;
 
         // a line is only marked in a file that is open here
         if (problem.env === (isGlobal ? "global" : "stack")) {
@@ -438,7 +496,9 @@ import AppLayout from "@layouts/AppLayout.astro";
             history.replaceState(null, "", `/containers/compose?stack=${encodeURIComponent(selected!)}`);
         }
         showMissing(result.saved.missing_variables);
-        toast.success(`Stack "${draft.name}" is saved`);
+        toast.success(`"${draft.name}" is saved`);
+        // with the new revision selected, Save is off, so that a second click can't roll the save back
+        if (!historyEl.hidden) loadHistory(true);
         loadStatus();
         loadList();
     }
@@ -468,7 +528,36 @@ import AppLayout from "@layouts/AppLayout.astro";
         }
     }
 
-    saveBtn.addEventListener("click", save);
+    async function rollBack(version: StackVersion): Promise<void> {
+        const name = draft?.name;
+        if (busy || !name) return;
+        busy = true;
+        refresh();
+        saveErrorEl.hidden = true;
+        try {
+            const saved = await restoreStackVersion(name, version.version, draft!.contentHash);
+            if (!saved) return;
+            composeEditor.load(version.compose_file_text);
+            draft = { ...draft!, composeFileText: composeEditor.getText(), contentHash: saved.content_hash };
+            showMissing(saved.missing_variables);
+            toast.success(`Rollback of "${name}" to ${revision(version.version)} is done`);
+            loadHistory(true); // with what was rolled back to selected, it can be deployed at once
+            loadStatus();
+            loadList();
+        } catch (err: any) {
+            showSaveError(err, false);
+        } finally {
+            busy = false;
+            refresh();
+        }
+    }
+
+    // Ctrl+S only ever saves, so that it can't roll a stack back by habit
+    saveBtn.addEventListener("click", () => {
+        const target = rollbackTarget();
+        if (target) rollBack(target);
+        else save();
+    });
     for (const button of actionButtons) {
         button.addEventListener("click", () => {
             const action = button.dataset.action as ActionName;
@@ -483,6 +572,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     for (const tab of fileTabs.querySelectorAll("button")) {
         tab.addEventListener("click", () => showFile(tab.dataset.file!));
     }
+    revisionsBtn.addEventListener("click", () => showFile(historyEl.hidden ? "history" : lastFile));
     reloadBtn.addEventListener("click", () => window.location.reload());
     nameInput.addEventListener("input", refresh);
     nameInput.addEventListener("keydown", (e) => {
@@ -516,14 +606,14 @@ import AppLayout from "@layouts/AppLayout.astro";
         if (!name) return;
         busy = true;
         refresh();
-        deleteBtn.textContent = "Deleting…";
+        deleteLabel.textContent = "Deleting…";
         try {
             if (!(await deleteStack(name))) return;
             leaving = true;
             sessionStorage.setItem(DELETED_KEY, name);
             window.location.replace("/containers/compose");
         } catch (err: any) {
-            deleteBtn.textContent = "Delete";
+            deleteLabel.textContent = "Delete";
             toast.error(err.message);
         } finally {
             busy = false;
@@ -537,7 +627,7 @@ import AppLayout from "@layouts/AppLayout.astro";
     if (deleted) {
         sessionStorage.removeItem(DELETED_KEY);
         // after the list, as the toasts may not be listening any earlier
-        listed.then(() => toast.success(`Stack "${deleted}" is deleted`));
+        listed.then(() => toast.success(`"${deleted}" is deleted`));
     }
     if (isGlobal) {
         document.getElementById("global-env-link")!.setAttribute("aria-current", "page");
@@ -959,13 +1049,35 @@ import AppLayout from "@layouts/AppLayout.astro";
             }
         }
 
-        // one size for both, whatever their button styles say
+        // one size for all, whatever their button styles say
+        &__revisions,
         &__save,
         &__delete {
+            gap: var(--space-2);
             width: auto;
             height: auto;
             padding: 5px 18px;
             font-size: 15px;
+        }
+
+        // the purple of the dashboard, which no other button has, as it isn't an action on the stack
+        &__revisions {
+            color: #a737ff;
+            border-color: rgba(167, 55, 255, 0.45);
+            background: rgba(167, 55, 255, 0.12);
+
+            &:hover:not(:disabled) {
+                color: #bd6bff;
+                border-color: rgba(167, 55, 255, 0.7);
+                background: rgba(167, 55, 255, 0.22);
+            }
+            // while the revisions are open
+            &[aria-pressed="true"] {
+                color: #fff;
+                border-color: #a737ff;
+                background: rgba(167, 55, 255, 0.38);
+                box-shadow: 0 0 14px rgba(167, 55, 255, 0.35);
+            }
         }
 
         &__editor {

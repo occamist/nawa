@@ -1,4 +1,5 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { yaml } from "@codemirror/lang-yaml";
 import {
   bracketMatching,
   foldGutter,
@@ -7,6 +8,7 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
+import { unifiedMergeView } from "@codemirror/merge";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
@@ -19,6 +21,7 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { sameYAML } from "./history";
 
 // CodeMirror builds its own elements, so it is styled here rather than in the page's scoped styles.
 const theme = EditorView.theme(
@@ -41,6 +44,26 @@ const theme = EditorView.theme(
     },
     ".cm-placeholder": { color: "var(--color-text-helper)" },
     ".cm-errorLine": { backgroundColor: "rgba(229, 115, 115, 0.18)", boxShadow: "inset 2px 0 0 #e57373" },
+    // of a diff, where the added lines are of the text shown and the deleted ones of the one compared with
+    "&.cm-merge-b .cm-changedLine": { backgroundColor: "rgba(63, 185, 80, 0.14)" },
+    "&.cm-merge-b .cm-changedText": { background: "rgba(63, 185, 80, 0.3)" },
+    "&.cm-merge-b .cm-changedLineGutter": { background: "#3fb950" },
+    ".cm-deletedChunk": { backgroundColor: "rgba(229, 115, 115, 0.14)" },
+    "&.cm-merge-b .cm-deletedText": { background: "rgba(229, 115, 115, 0.3)" },
+    ".cm-deletedLineGutter": { background: "#e57373" },
+    // the lines that a diff folds away, as a purple divider to click
+    ".cm-collapsedLines": {
+      padding: "3px 0",
+      textAlign: "center",
+      fontSize: "15px",
+      background: "rgba(167, 55, 255, 0.07)",
+      color: "var(--color-text-subtle)",
+      borderTop: "1px dashed rgba(167, 55, 255, 0.35)",
+      borderBottom: "1px dashed rgba(167, 55, 255, 0.35)",
+    },
+    ".cm-collapsedLines:hover": { background: "rgba(167, 55, 255, 0.16)", color: "#bd6bff" },
+    ".cm-collapsedLines:before": { content: '"↕"', color: "#a737ff" },
+    ".cm-collapsedLines:after": { content: '""' },
     ".cm-panels": { backgroundColor: "var(--color-surface)", color: "var(--color-text-muted)" },
     ".cm-textfield, .cm-button": {
       background: "var(--color-bg)",
@@ -117,5 +140,35 @@ export function createEditor(parent: HTMLElement, label: string, onChange: () =>
       });
     },
     focus: () => view.focus(),
+  };
+}
+
+export type Diff = {
+  show(text: string, original: string): void; // text, with what differs from original marked
+};
+
+// A read-only compose.yaml that marks its differences from another one
+export function createDiff(parent: HTMLElement, label: string): Diff {
+  const view = new EditorView({ parent });
+
+  return {
+    show(text, original) {
+      const extensions = [
+        lineNumbers(),
+        yaml(),
+        syntaxHighlighting(oneDarkHighlightStyle),
+        theme,
+        unifiedMergeView({
+          original,
+          mergeControls: false,
+          // without a difference, this would fold away the whole file
+          collapseUnchanged: sameYAML(text, original) ? undefined : { margin: 3, minSize: 4 },
+        }),
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        EditorView.contentAttributes.of({ "aria-label": label }),
+      ];
+      view.setState(EditorState.create({ doc: text, extensions }));
+    },
   };
 }

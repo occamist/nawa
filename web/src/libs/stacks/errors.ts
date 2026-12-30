@@ -14,7 +14,7 @@ export function describeSaveError(message: string): SaveProblem {
   const text =
     output ||
     first.replace(
-      /^failed to ((create|update|validate) stack|write global env): (failed to [^:]+: invalid compose file: )?/,
+      /^failed to ((create|update|validate) stack|restore stack version|write global env): (failed to [^:]+: invalid compose file: )?/,
       "",
     );
   const env = /\bparse the (stack|global) env at line (\d+)/.exec(text);
