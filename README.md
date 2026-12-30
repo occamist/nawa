@@ -10,7 +10,7 @@
 
 A self-hosted container management for single host machines, served as a single binary. Nawa means a ship or a vessel in Thai. 
 
-I have built it solely for personal uses. Inspired by the designs of minimalist dockge & eyecandy arcane. I just wanted the best of both worlds for myself.
+I have built it solely for personal uses. Inspired by the designs of minimalist [dockge](https://github.com/louislam/dockge) & eyecandy [arcane](https://github.com/getarcaneapp/arcane). I just wanted the best of both worlds for myself.
 
 ## Getting Started
 
@@ -69,6 +69,8 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
       - --certificatesresolvers.leresolver.acme.email=you@example.com
       - --certificatesresolvers.leresolver.acme.storage=/letsencrypt/acme.json
@@ -138,6 +140,8 @@ networks:
 volumes:
   letsencrypt:
 ```
+
+See this [blog post](https://occamist.dev/posts/nawa-sets-sail-for-2027/#production-on-a-vps) on how I host a sample invoicing web app.
 
 ## Development
 
