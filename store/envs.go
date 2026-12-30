@@ -8,6 +8,7 @@ import (
 )
 
 const selectEnvFileQuery = `
+	-- IS, as the global env has a NULL stack_name, which = never matches
 	SELECT data FROM env_files WHERE stack_name IS ?
 `
 

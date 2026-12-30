@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -44,12 +45,9 @@ func Login(s *store.Store, cfg config.Config) http.HandlerFunc {
 			return
 		}
 
-		var hash string
-		err := s.QueryRowContext(r.Context(),
-			"SELECT password_hash FROM users WHERE username = ?", req.Username,
-		).Scan(&hash)
+		hash, err := s.QueryPasswordHash(r.Context(), req.Username)
 		userExists := true
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			userExists = false
 			hash = dummyPasswordHash
 		} else if err != nil {

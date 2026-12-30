@@ -94,9 +94,22 @@ func (s *Store) UserExists(ctx context.Context, username string) (bool, error) {
 	var count int
 	err := s.QueryRowContext(ctx, selectUserCountQuery, username).Scan(&count)
 	if err != nil {
-		return false, fmt.Errorf("check user: %w", err)
+		return false, fmt.Errorf("failed to select user count for user(%q): %w", username, err)
 	}
 	return count > 0, nil
+}
+
+const selectPasswordHashQuery = `
+	SELECT password_hash FROM users WHERE username = ?
+`
+
+// QueryPasswordHash returns an error wrapping sql.ErrNoRows if there is no such user.
+func (s *Store) QueryPasswordHash(ctx context.Context, username string) (string, error) {
+	var hash string
+	if err := s.QueryRowContext(ctx, selectPasswordHashQuery, username).Scan(&hash); err != nil {
+		return "", fmt.Errorf("failed to select password_hash for user(%q): %w", username, err)
+	}
+	return hash, nil
 }
 
 const insertUserQuery = `
@@ -110,7 +123,7 @@ func (s *Store) Seed(ctx context.Context, username, password string) error {
 	}
 	_, err = s.ExecContext(ctx, insertUserQuery, uuid.New().String(), username, string(hash))
 	if err != nil {
-		return fmt.Errorf("seed user: %w", err)
+		return fmt.Errorf("failed to insert user(%q): %w", username, err)
 	}
 	return nil
 }

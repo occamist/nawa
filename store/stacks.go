@@ -45,6 +45,7 @@ func (s *Store) QueryStacks(ctx context.Context) ([]StackSummary, error) {
 }
 
 const deleteStackQuery = `
+	-- returning the name tells a stack that doesn't exist
 	DELETE FROM stacks WHERE name = ? RETURNING name
 `
 
@@ -57,11 +58,11 @@ func (t *Tx) DeleteStack(ctx context.Context, name string) (string, error) {
 	return deleted, nil
 }
 
+var ErrDuplicateStack = errors.New("row already exists for the stack")
+
 const insertStackQuery = `
 	INSERT INTO stacks (name) VALUES (?)
 `
-
-var ErrDuplicateStack = errors.New("row already exists for the stack")
 
 // InsertStack returns an error wrapping ErrDuplicateStack if the name is taken.
 func (t *Tx) InsertStack(ctx context.Context, name string) error {
