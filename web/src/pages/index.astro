@@ -1,14 +1,17 @@
 ---
 import LoginLayout from "@layouts/LoginLayout.astro";
+
+// one crest and one trough are 52 wide, and the line runs past both sides so it can slide
+const wave = `q13 -5 26 0${" t26 0".repeat(13)}`;
 ---
 
 <LoginLayout title="Sign in">
   <div class="login-root" id="login-root" style="visibility:hidden">
     <div class="login-card card">
       <div class="login-card__logo">
-        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <rect width="36" height="36" rx="6" fill="#1060ff" fill-opacity="0.12"/>
-          <path d="M10 26V10L26 26V10" stroke="#2b89ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <span class="login-card__ship" aria-hidden="true"></span>
+        <svg class="login-card__waves" viewBox="0 0 260 30" aria-hidden="true">
+          {[6, 15, 24].map((y) => <path class="login-card__wave" d={`M-52 ${y} ${wave} V40 H-52 Z`} />)}
         </svg>
         <span class="login-card__wordmark">Nawa</span>
       </div>
@@ -62,6 +65,31 @@ import LoginLayout from "@layouts/LoginLayout.astro";
   const form = document.getElementById('login-form') as HTMLFormElement;
   const submitBtn = document.getElementById('submit-btn') as HTMLButtonElement;
   const errorBanner = document.getElementById('error-banner') as HTMLDivElement;
+  const ship = document.querySelector<HTMLSpanElement>('.login-card__ship')!;
+  const waves = document.querySelector<SVGSVGElement>('.login-card__waves')!;
+  const stormMs = 1600;
+  let calm: number | undefined;
+
+  // a failed sign-in brings rough sea for a moment
+  function storm() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const pitch = [0, -10, 8, -6, 4, -2, 0];
+    ship.animate(
+      pitch.map((deg) => ({ transform: `rotate(${deg}deg)`, easing: 'ease-in-out' })),
+      { duration: stormMs },
+    );
+    waves.animate({ scale: ['1 1', '1 1.6', '1 1'] }, { duration: stormMs, easing: 'ease-in-out' });
+
+    // changing the playback rate keeps each wave where it is, so nothing jumps
+    const setSpeed = (rate: number) =>
+      waves.getAnimations({ subtree: true }).forEach((a) => {
+        if (a instanceof CSSAnimation) a.updatePlaybackRate(rate);
+      });
+    setSpeed(4);
+    window.clearTimeout(calm);
+    calm = window.setTimeout(() => setSpeed(1), stormMs);
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -85,6 +113,7 @@ import LoginLayout from "@layouts/LoginLayout.astro";
     } catch (err: any) {
       errorBanner.textContent = err.message ?? 'Login failed. Please try again.';
       errorBanner.style.display = 'block';
+      storm();
       submitBtn.disabled = false;
       submitBtn.textContent = 'Sign in';
     }
@@ -107,9 +136,61 @@ import LoginLayout from "@layouts/LoginLayout.astro";
 
     &__logo {
       display: flex;
+      flex-direction: column;
       align-items: center;
       gap: var(--space-2);
       margin-bottom: var(--space-6);
+    }
+
+    // the logo is black on transparent, so it is used as a mask to colour it
+    &__ship {
+      width: 260px;
+      aspect-ratio: 1476 / 600; // of the ship, without the empty edges of the image
+      background: var(--color-action-hover);
+      mask: url("../assets/nawa-logo.png") center / 128% no-repeat;
+      transform-origin: 50% 100%; // the ship rocks on its keel
+      // one property each, so that the three motions add up
+      animation:
+        ship-sail-in 1.6s ease-out both,
+        ship-rock 3.2s ease-in-out infinite alternate,
+        ship-bob 1.6s ease-in-out infinite alternate;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+
+    &__waves {
+      width: 260px;
+      height: 30px;
+      // the water is drawn over the keel, so the ship sits in it and not on top of it
+      position: relative;
+      margin-top: calc(-1 * var(--space-2) - 17px);
+      fill: var(--color-surface); // the colour of the card, to hide the hull under water
+      stroke: var(--color-action-hover);
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+    }
+
+    // different speeds and directions, so the lines don't move as one block
+    &__wave {
+      animation: ship-wave 2.6s linear infinite;
+
+      &:nth-child(2) {
+        opacity: 0.6;
+        animation-duration: 3.8s;
+        animation-direction: reverse;
+      }
+
+      &:nth-child(3) {
+        opacity: 0.3;
+        animation-duration: 5.2s;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
     }
 
     &__wordmark {
@@ -127,8 +208,36 @@ import LoginLayout from "@layouts/LoginLayout.astro";
       font-weight: 700;
       color: var(--color-text);
       line-height: 1.19;
-      
+      text-align: center;
       margin-bottom: var(--space-5);
+    }
+  }
+
+  @keyframes ship-sail-in {
+    from {
+      opacity: 0;
+      transform: translateX(-70px);
+    }
+  }
+
+  @keyframes ship-rock {
+    from {
+      rotate: -2deg;
+    }
+    to {
+      rotate: 2deg;
+    }
+  }
+
+  @keyframes ship-bob {
+    to {
+      translate: 0 -4px; // small, so the keel stays in the water
+    }
+  }
+
+  @keyframes ship-wave {
+    to {
+      transform: translateX(52px); // one full wave, so the loop has no jump
     }
   }
 

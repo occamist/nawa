@@ -6,6 +6,8 @@
 [![Image](https://img.shields.io/badge/ghcr.io-nawa-blue?logo=docker)](https://github.com/occamist/nawa/pkgs/container/nawa)
 [![License](https://img.shields.io/github/license/occamist/nawa)](LICENSE)
 
+<p align="center"><img src=".github/nawa-logo.png" alt="" width="300"></p>
+
 A self-hosted container management for single host machines, served as a single binary. Nawa means a ship or a vessel in Thai. 
 
 I have built it solely for personal uses. Inspired by the designs of minimalist dockge & eyecandy arcane. I just wanted the best of both worlds for myself.
