@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/occamist/nawa/config"
-	"github.com/occamist/nawa/ratelimiter"
 	"github.com/occamist/nawa/store"
 )
 
@@ -31,7 +29,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func Login(s *store.Store, cfg config.Config, limiter *ratelimiter.Limiter) http.HandlerFunc {
+func Login(s *store.Store, cfg config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		const oneMB = 1 << 20
 		var req loginRequest
@@ -43,13 +41,6 @@ func Login(s *store.Store, cfg config.Config, limiter *ratelimiter.Limiter) http
 		}
 		if strings.TrimSpace(req.Username) == "" || strings.TrimSpace(req.Password) == "" {
 			http.Error(w, "username and password required", http.StatusBadRequest)
-			return
-		}
-
-		ipKey := "ip:" + clientIP(r)
-		usernameKey := "user:" + normalizeUsername(req.Username)
-		if !limiter.Allow(ipKey) || !limiter.Allow(usernameKey) {
-			http.Error(w, "too many login attempts", http.StatusTooManyRequests)
 			return
 		}
 
@@ -68,14 +59,9 @@ func Login(s *store.Store, cfg config.Config, limiter *ratelimiter.Limiter) http
 		}
 
 		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil || !userExists {
-			limiter.RecordFailure(ipKey)
-			limiter.RecordFailure(usernameKey)
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
-
-		limiter.Reset(ipKey)
-		limiter.Reset(usernameKey)
 
 		token, err := jwt.NewBuilder().
 			Subject(req.Username).
@@ -110,22 +96,6 @@ func Login(s *store.Store, cfg config.Config, limiter *ratelimiter.Limiter) http
 			http.Error(w, "Server encountered an error", http.StatusInternalServerError)
 		}
 	}
-}
-
-func normalizeUsername(username string) string {
-	return strings.ToLower(strings.TrimSpace(username))
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return host
-	}
-	return ip.String()
 }
 
 func Logout(cfg config.Config) http.HandlerFunc {

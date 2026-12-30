@@ -24,13 +24,13 @@ docker run -d --name nawa --restart unless-stopped --network host \
   ghcr.io/occamist/nawa:latest
 ```
 
-Open http://localhost:5555 and log in as "admin". For the password, run `cat /home/your-user/nawa/initial-admin-password`.
+Open http://localhost:5555 and log in as "admin". For the password, run `sudo cat /home/your-user/nawa/initial-admin-password`.
 
 For HTTPS with Traefik, see [Production](#production-configuration-with-traefik-proxy).
 
 ## Configuration
 
-If you use an HTTPS reverse proxy, set COOKIE_SECURE=true. The proxy must not change the Host header. Traefik does not change it by default. If nawa or the proxy is in a container, or on a different machine, also set HOST=0.0.0.0.
+If you use an HTTPS reverse proxy, set COOKIE_SECURE=true. The proxy must keep the "Host" header. Caddy and Traefik do this by default. If nawa or the proxy is in a container, or on a different machine, also set HOST=0.0.0.0.
 
 Each stack is a DATA_DIR/stacks/{name}/compose.yaml file. nawa keeps the history of this file. To add a stack manually, put the file there. Then refresh the compose page. Set the environment values in nawa. Do not add .env files manually.
 
@@ -70,13 +70,14 @@ services:
       - --entrypoints.websecure.address=:443
       - --certificatesresolvers.leresolver.acme.email=you@example.com
       - --certificatesresolvers.leresolver.acme.storage=/letsencrypt/acme.json
+
       # Let's Encrypt must make sure that you control the domain. Use A or B. Do not use the two.
       # A: use this if you use the Cloudflare proxy, or if you are not sure. Do open ports 80 and 443.
       - --certificatesresolvers.leresolver.acme.httpchallenge=true
       - --certificatesresolvers.leresolver.acme.httpchallenge.entrypoint=web
       # B: use this if you open only port 443, and you do not use the Cloudflare proxy.
-      #    Remove the first "#" from the B line. Add a "#" to the two A lines.
       # - --certificatesresolvers.leresolver.acme.tlschallenge=true
+      
       # For a test with untrusted certificates, add this line. After the test, delete the letsencrypt volume.
       # - --certificatesresolvers.leresolver.acme.caserver=https://acme-staging-v02.api.letsencrypt.org/directory
     ports:
@@ -118,6 +119,15 @@ services:
       traefik.http.routers.nawa.entrypoints: websecure
       traefik.http.routers.nawa.tls: "true"
       traefik.http.routers.nawa.tls.certresolver: leresolver
+      # Each IP address can try to log in a maximum of 5 times in 3 minutes.
+      traefik.http.routers.nawa-login.rule: Host(`nawa.example.com`) && Path(`/api/v1/auth/login`)
+      traefik.http.routers.nawa-login.service: nawa
+      traefik.http.routers.nawa-login.entrypoints: websecure
+      traefik.http.routers.nawa-login.tls: "true"
+      traefik.http.routers.nawa-login.middlewares: nawa-login-limit
+      traefik.http.middlewares.nawa-login-limit.ratelimit.average: "5"
+      traefik.http.middlewares.nawa-login-limit.ratelimit.period: 15m
+      traefik.http.middlewares.nawa-login-limit.ratelimit.burst: "5"
 
 networks:
   traefik-network:

@@ -19,7 +19,6 @@ import (
 	"github.com/occamist/nawa/config"
 	"github.com/occamist/nawa/handlers"
 	"github.com/occamist/nawa/hoststats"
-	"github.com/occamist/nawa/ratelimiter"
 	"github.com/occamist/nawa/router"
 	"github.com/occamist/nawa/secrets"
 	"github.com/occamist/nawa/stacks"
@@ -39,14 +38,6 @@ const (
 	// shorter than the idle timeouts of common reverse proxies and load balancers, which are often 60s
 	keepAlive = 20 * time.Second
 )
-
-var loginRateLimit = ratelimiter.Config{
-	MaxFailures: 5,
-	Window:      15 * time.Minute,
-	BlockFor:    15 * time.Minute,
-	MaxKeys:     10000,
-	MaxKeyLen:   256,
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -133,8 +124,6 @@ func run() error {
 		return fmt.Errorf("frontend handler failed: %v", err)
 	}
 
-	ratelimiter := ratelimiter.New(loginRateLimit)
-
 	authMW := router.AuthMiddleware(cfg)
 
 	root := router.New(mux)
@@ -142,7 +131,7 @@ func run() error {
 	root.HandleFunc("GET /healthz", handlers.Healthz(dc))
 
 	root.Route("/api/v1", func(api *router.Group) {
-		api.HandleFunc("POST /auth/login", handlers.Login(s, cfg, ratelimiter))
+		api.HandleFunc("POST /auth/login", handlers.Login(s, cfg))
 		api.HandleFunc("POST /auth/logout", handlers.Logout(cfg))
 
 		api.Route("", func(protected *router.Group) {
